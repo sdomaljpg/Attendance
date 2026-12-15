@@ -1,0 +1,24 @@
+{
+  "_comment": "Register Android package com.wb.attendance in Firebase Console for project gen-lang-client-0603509296 (sdomaljpg@gmail.com), download google-services.json, and save it as app/google-services.json before running ./gradlew copyDebugApk.",
+  "project_info": {
+    "project_number": "566181966532",
+    "project_id": "gen-lang-client-0603509296",
+    "storage_bucket": "gen-lang-client-0603509296.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:566181966532:android:REGISTER_ANDROID_APP_ID_IN_FIREBASE_CONSOLE",
+        "android_client_info": {
+          "package_name": "com.wb.attendance"
+        }
+      },
+      "api_key": [
+        {
+          "current_key": "AIzaSyDhtw_b4ryYNx-9wHkmc_Z66-C6eHs8p3E"
+        }
+      ]
+    }
+  ],
+  "configuration_version": "1"
+}

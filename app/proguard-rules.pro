@@ -1,0 +1,2 @@
+-keep class com.wb.attendance.data.model.** { *; }
+-dontwarn com.google.mlkit.**
