@@ -1,0 +1,232 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 150 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'sdomaljpg@gmail.com';
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isExecutiveOfficer() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        getUserData().role == 'executive_officer'
+      );
+    }
+
+    function isBoundDevice(submittedDeviceId) {
+      let userData = getUserData();
+      return userData.boundDeviceId != null && userData.boundDeviceId == submittedDeviceId;
+    }
+
+    // Validation Blueprints (Anti-Update-Gap)
+    function isValidOfficeSettings(data) {
+      return data.keys().hasAll(['officeName', 'latitude', 'longitude', 'radiusMetres']) &&
+        data.keys().hasOnly(['officeName', 'latitude', 'longitude', 'radiusMetres', 'updatedBy', 'updatedAt']) &&
+        data.officeName is string && data.officeName.size() >= 1 && data.officeName.size() <= 120 &&
+        data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+        data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+        data.radiusMetres is number && data.radiusMetres >= 5 && data.radiusMetres <= 500 &&
+        (!('updatedBy' in data) || data.updatedBy == null || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+        (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'employeeCode', 'role']) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'fullName', 'employeeCode', 'department', 'designation',
+          'role', 'boundDeviceId', 'deviceModel', 'faceVector', 'faceEnrolledAtIst',
+          'monthlyLateCount', 'monthlyClDeducted', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+        data.employeeCode is string && data.employeeCode.size() >= 1 && data.employeeCode.size() <= 32 &&
+        data.role in ['employee', 'executive_officer'] &&
+        (!('department' in data) || data.department == null || (data.department is string && data.department.size() <= 80)) &&
+        (!('designation' in data) || data.designation == null || (data.designation is string && data.designation.size() <= 80)) &&
+        (!('boundDeviceId' in data) || data.boundDeviceId == null || (data.boundDeviceId is string && data.boundDeviceId.size() <= 128)) &&
+        (!('deviceModel' in data) || data.deviceModel == null || (data.deviceModel is string && data.deviceModel.size() <= 120)) &&
+        (!('faceVector' in data) || data.faceVector == null || (data.faceVector is string && data.faceVector.size() <= 1024)) &&
+        (!('faceEnrolledAtIst' in data) || data.faceEnrolledAtIst == null || (data.faceEnrolledAtIst is string && data.faceEnrolledAtIst.size() <= 64)) &&
+        (!('monthlyLateCount' in data) || data.monthlyLateCount is number) &&
+        (!('monthlyClDeducted' in data) || data.monthlyClDeducted is number) &&
+        (!('createdAt' in data) || data.createdAt == null || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp);
+    }
+
+    function isValidAttendanceRecord(data) {
+      return data.keys().hasAll(['recordId', 'uid', 'dateIst', 'deviceId', 'status']) &&
+        data.keys().hasOnly([
+          'recordId', 'uid', 'employeeName', 'employeeCode', 'dateIst', 'deviceId', 'deviceModel',
+          'checkInTimeIst', 'checkOutTimeIst', 'checkInTimestamp', 'checkInDistance', 'checkInLat',
+          'checkInLng', 'checkInAccuracyMetres', 'checkInStatus', 'checkOutTimestamp',
+          'checkOutDistance', 'checkOutLat', 'checkOutLng', 'status', 'earlyDeparture',
+          'faceMatchScore', 'isMockLocationDetected', 'isAutoTimeEnabled'
+        ]) &&
+        data.recordId is string && data.recordId.size() >= 1 && data.recordId.size() <= 150 &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.dateIst is string && data.dateIst.size() == 10 &&
+        data.deviceId is string && data.deviceId.size() <= 128 &&
+        data.status is string && data.status.size() >= 1 && data.status.size() <= 64 &&
+        (!('employeeName' in data) || data.employeeName == null || (data.employeeName is string && data.employeeName.size() <= 100)) &&
+        (!('employeeCode' in data) || data.employeeCode == null || (data.employeeCode is string && data.employeeCode.size() <= 32)) &&
+        (!('deviceModel' in data) || data.deviceModel == null || (data.deviceModel is string && data.deviceModel.size() <= 120)) &&
+        (!('checkInTimeIst' in data) || data.checkInTimeIst == null || (data.checkInTimeIst is string && data.checkInTimeIst.size() <= 24)) &&
+        (!('checkOutTimeIst' in data) || data.checkOutTimeIst == null || (data.checkOutTimeIst is string && data.checkOutTimeIst.size() <= 24)) &&
+        (!('checkInTimestamp' in data) || data.checkInTimestamp == null || data.checkInTimestamp is timestamp) &&
+        (!('checkInDistance' in data) || data.checkInDistance == null || data.checkInDistance is number) &&
+        (!('checkInLat' in data) || data.checkInLat == null || data.checkInLat is number) &&
+        (!('checkInLng' in data) || data.checkInLng == null || data.checkInLng is number) &&
+        (!('checkInAccuracyMetres' in data) || data.checkInAccuracyMetres == null || data.checkInAccuracyMetres is number) &&
+        (!('checkInStatus' in data) || data.checkInStatus == null || (data.checkInStatus is string && data.checkInStatus.size() <= 64)) &&
+        (!('checkOutTimestamp' in data) || data.checkOutTimestamp == null || data.checkOutTimestamp is timestamp) &&
+        (!('checkOutDistance' in data) || data.checkOutDistance == null || data.checkOutDistance is number) &&
+        (!('checkOutLat' in data) || data.checkOutLat == null || data.checkOutLat is number) &&
+        (!('checkOutLng' in data) || data.checkOutLng == null || data.checkOutLng is number) &&
+        (!('earlyDeparture' in data) || data.earlyDeparture is bool) &&
+        (!('faceMatchScore' in data) || data.faceMatchScore is number) &&
+        (!('isMockLocationDetected' in data) || data.isMockLocationDetected is bool) &&
+        (!('isAutoTimeEnabled' in data) || data.isAutoTimeEnabled is bool);
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['logId', 'eventType', 'severity', 'actorUid', 'details', 'timestamp']) &&
+        data.keys().hasOnly([
+          'logId', 'eventType', 'severity', 'actorUid', 'targetUid', 'targetName',
+          'employeeCode', 'deviceId', 'deviceModel', 'timestampIst', 'actorLabel',
+          'details', 'timestamp'
+        ]) &&
+        data.logId is string && data.logId.size() >= 1 && data.logId.size() <= 128 &&
+        data.eventType in [
+          'DEVICE_RESET', 'UNAUTHORIZED_DEVICE', 'LOCATION_OFF_BLOCK', 'MOCK_GPS_BLOCK',
+          'AUTO_TIME_DISABLED', 'GEOFENCE_BREACH', 'FACE_VERIFICATION_FAILED', 'OFFICE_GEOFENCE_UPDATED'
+        ] &&
+        data.severity in ['CRITICAL', 'WARNING', 'ADMIN'] &&
+        data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+        data.details is string && data.details.size() >= 1 && data.details.size() <= 500 &&
+        data.timestamp is timestamp &&
+        (!('targetUid' in data) || data.targetUid == null || (data.targetUid is string && data.targetUid.size() <= 128)) &&
+        (!('targetName' in data) || data.targetName == null || (data.targetName is string && data.targetName.size() <= 100)) &&
+        (!('employeeCode' in data) || data.employeeCode == null || (data.employeeCode is string && data.employeeCode.size() <= 32)) &&
+        (!('deviceId' in data) || data.deviceId == null || (data.deviceId is string && data.deviceId.size() <= 128)) &&
+        (!('deviceModel' in data) || data.deviceModel == null || (data.deviceModel is string && data.deviceModel.size() <= 120)) &&
+        (!('timestampIst' in data) || data.timestampIst == null || (data.timestampIst is string && data.timestampIst.size() <= 40)) &&
+        (!('actorLabel' in data) || data.actorLabel == null || (data.actorLabel is string && data.actorLabel.size() <= 100));
+    }
+
+    // 1. Office Settings (30m GPS coordinates & radius)
+    match /settings/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+      allow list: if isSignedIn();
+      allow create, update: if isExecutiveOfficer() && isValidId(docId) && isValidOfficeSettings(incoming());
+      allow delete: if false;
+    }
+
+    // 2. Employee & Officer Profiles (PII isolated to owner or Executive Officer)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isExecutiveOfficer());
+      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isExecutiveOfficer());
+      allow create: if isExecutiveOfficer() && isValidId(userId) && isValidUserProfile(incoming()) && incoming().uid == userId;
+      allow delete: if isExecutiveOfficer() && isValidId(userId);
+
+      allow update: if isValidId(userId) && isValidUserProfile(incoming()) && (
+        isExecutiveOfficer() || (
+          isVerifiedUser() &&
+          request.auth.uid == userId &&
+          existing().boundDeviceId == null &&
+          incoming().boundDeviceId is string &&
+          incoming().boundDeviceId.size() >= 1 &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['boundDeviceId', 'deviceModel'])
+        )
+      );
+    }
+
+    // 3. Attendance Logs (Anti-tamper, Lat/Long stamped & Server Timestamp enforced)
+    match /attendance/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && (existing().uid == request.auth.uid || isExecutiveOfficer());
+      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isExecutiveOfficer());
+
+      allow create: if isValidId(recordId) && isValidAttendanceRecord(incoming()) && (
+        isExecutiveOfficer() || (
+          isVerifiedUser() &&
+          incoming().uid == request.auth.uid &&
+          isBoundDevice(incoming().deviceId) &&
+          incoming().checkInDistance is number &&
+          incoming().checkInDistance <= get(/databases/$(database)/documents/settings/office).data.radiusMetres &&
+          incoming().checkInLat is number &&
+          incoming().checkInLng is number &&
+          incoming().checkInTimestamp == request.time
+        )
+      );
+
+      allow update: if isValidId(recordId) && isValidAttendanceRecord(incoming()) && (
+        isExecutiveOfficer() || (
+          isVerifiedUser() &&
+          existing().uid == request.auth.uid &&
+          incoming().uid == existing().uid &&
+          isBoundDevice(incoming().deviceId) &&
+          existing().checkOutTimestamp == null &&
+          incoming().checkOutDistance is number &&
+          incoming().checkOutDistance <= get(/databases/$(database)/documents/settings/office).data.radiusMetres &&
+          incoming().checkOutLat is number &&
+          incoming().checkOutLng is number &&
+          incoming().checkOutTimestamp == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'checkOutTimestamp', 'checkOutDistance', 'checkOutLat', 'checkOutLng',
+            'checkOutTimeIst', 'status', 'earlyDeparture', 'deviceId'
+          ])
+        )
+      );
+
+      allow delete: if isExecutiveOfficer() && isValidId(recordId);
+    }
+
+    // 4. Administrative Security Audit Logs (Append-Only, Executive Officer Read)
+    match /audit_logs/{logId} {
+      allow get: if isExecutiveOfficer() && isValidId(logId);
+      allow list: if isExecutiveOfficer();
+      allow create: if isVerifiedUser() && isValidId(logId) && isValidAuditLog(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().timestamp == request.time;
+      allow update, delete: if false;
+    }
+
+    // 5. Connection test path for Firestore health probe
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+  }
+}

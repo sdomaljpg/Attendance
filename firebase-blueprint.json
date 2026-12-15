@@ -1,0 +1,122 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Employee or Executive Officer profile stored at users/{uid} with strict device binding and enrolled facial vector.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "fullName": { "type": "string", "maxLength": 100 },
+        "employeeCode": { "type": "string", "maxLength": 32 },
+        "department": { "type": "string", "maxLength": 80 },
+        "designation": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["employee", "executive_officer"] },
+        "boundDeviceId": { "type": "string", "maxLength": 128 },
+        "deviceModel": { "type": "string", "maxLength": 120 },
+        "faceVector": { "type": "string", "maxLength": 1024 },
+        "faceEnrolledAtIst": { "type": "string", "maxLength": 64 },
+        "monthlyLateCount": { "type": "number" },
+        "monthlyClDeducted": { "type": "number" }
+      },
+      "required": ["uid", "email", "fullName", "employeeCode", "role"]
+    },
+    "OfficeSettings": {
+      "title": "OfficeSettings",
+      "description": "Office GPS coordinates and geofence radius stored at settings/office.",
+      "type": "object",
+      "properties": {
+        "officeName": { "type": "string", "maxLength": 120 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "radiusMetres": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["officeName", "latitude", "longitude", "radiusMetres"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily Check-In / Check-Out attendance document stored at attendance/{date}_{uid} with server timestamps.",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "maxLength": 150 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "employeeName": { "type": "string", "maxLength": 100 },
+        "employeeCode": { "type": "string", "maxLength": 32 },
+        "dateIst": { "type": "string", "maxLength": 10 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "deviceModel": { "type": "string", "maxLength": 120 },
+        "checkInTimeIst": { "type": "string", "maxLength": 24 },
+        "checkOutTimeIst": { "type": "string", "maxLength": 24 },
+        "checkInTimestamp": { "type": "string", "format": "date-time" },
+        "checkInDistance": { "type": "number" },
+        "checkInLat": { "type": "number" },
+        "checkInLng": { "type": "number" },
+        "checkInAccuracyMetres": { "type": "number" },
+        "checkInStatus": { "type": "string", "maxLength": 64 },
+        "checkOutTimestamp": { "type": "string", "format": "date-time" },
+        "checkOutDistance": { "type": "number" },
+        "checkOutLat": { "type": "number" },
+        "checkOutLng": { "type": "number" },
+        "status": { "type": "string", "maxLength": 64 },
+        "earlyDeparture": { "type": "boolean" },
+        "faceMatchScore": { "type": "number" },
+        "isMockLocationDetected": { "type": "boolean" },
+        "isAutoTimeEnabled": { "type": "boolean" }
+      },
+      "required": ["recordId", "uid", "dateIst", "deviceId", "status"]
+    },
+    "SecurityAuditLog": {
+      "title": "SecurityAuditLog",
+      "description": "Immutable administrative security event stored at audit_logs/{logId}.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "maxLength": 128 },
+        "eventType": {
+          "type": "string",
+          "enum": [
+            "DEVICE_RESET",
+            "UNAUTHORIZED_DEVICE",
+            "LOCATION_OFF_BLOCK",
+            "MOCK_GPS_BLOCK",
+            "AUTO_TIME_DISABLED",
+            "GEOFENCE_BREACH",
+            "FACE_VERIFICATION_FAILED",
+            "OFFICE_GEOFENCE_UPDATED"
+          ]
+        },
+        "severity": { "type": "string", "enum": ["CRITICAL", "WARNING", "ADMIN"] },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "targetName": { "type": "string", "maxLength": 100 },
+        "employeeCode": { "type": "string", "maxLength": 32 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "deviceModel": { "type": "string", "maxLength": 120 },
+        "timestampIst": { "type": "string", "maxLength": 40 },
+        "actorLabel": { "type": "string", "maxLength": 100 },
+        "details": { "type": "string", "maxLength": 500 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "eventType", "severity", "actorUid", "details", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles, role assignments, boundDeviceId lock, and enrolled faceVector."
+    },
+    "/settings/{docId}": {
+      "schema": { "$ref": "#/entities/OfficeSettings" },
+      "description": "Office geofence coordinates and radiusMetres at settings/office."
+    },
+    "/attendance/{recordId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Server-timestamped attendance records keyed by {YYYY-MM-DD}_{uid}."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/SecurityAuditLog" },
+      "description": "Append-only security event log readable only by Executive Officers."
+    }
+  }
+}
