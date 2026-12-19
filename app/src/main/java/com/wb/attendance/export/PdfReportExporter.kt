@@ -420,4 +420,182 @@ object PdfReportExporter {
         }
         context.startActivity(Intent.createChooser(shareIntent, "Download / Share Employee List PDF"))
     }
+
+    /**
+     * Generates a personal A4 Monthly Attendance Report PDF for a single signed-in employee,
+     * displaying their Check-In / Check-Out times (IST), distances, late/CL summary, and statuses.
+     */
+    fun exportEmployeePersonalMonthlyPdf(
+        context: Context,
+        title: String,
+        monthLabel: String,
+        office: OfficeSettings,
+        employee: UserProfile,
+        records: List<AttendanceRecord>
+    ) {
+        val pdf = PdfDocument()
+        val generatedAt = ZonedDateTime.now(WbOfficeTimingEngine.IST_ZONE)
+            .format(DateTimeFormatter.ofPattern("yyyy-MM-dd hh:mm a 'IST'"))
+
+        val headerBgPaint = Paint().apply { color = Color.rgb(194, 65, 12) } // Mal Municipality saffron
+        val boxBgPaint = Paint().apply { color = Color.rgb(255, 247, 237) }
+        val borderPaint = Paint().apply {
+            color = Color.rgb(253, 186, 116)
+            strokeWidth = 1f
+            style = Paint.Style.STROKE
+        }
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 14f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(255, 247, 237)
+            textSize = 9.5f
+        }
+        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(124, 45, 18)
+            textSize = 11f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(41, 37, 36)
+            textSize = 8.5f
+        }
+        val boldBodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(124, 45, 18)
+            textSize = 8.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(120, 113, 108)
+            textSize = 7.5f
+        }
+
+        val sorted = records.sortedByDescending { it.dateIst }
+        val onTimeCount = sorted.count { it.checkInStatus == WbOfficeTimingEngine.STATUS_ON_TIME }
+        val lateCount = sorted.count { it.checkInStatus == WbOfficeTimingEngine.STATUS_LATE }
+        val earlyCount = sorted.count { it.earlyDeparture }
+
+        var pageNumber = 1
+        var page = pdf.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
+        var canvas = page.canvas
+
+        fun drawHeader(c: Canvas): Float {
+            c.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 78f, headerBgPaint)
+            c.drawText("MAL MUNICIPALITY · STAFF ATTENDANCE", MARGIN_X, 26f, titlePaint)
+            c.drawText("PERSONAL MONTHLY ATTENDANCE REPORT ($monthLabel)", MARGIN_X, 43f, subtitlePaint)
+            c.drawText("${office.officeName}  |  Generated: $generatedAt", MARGIN_X, 60f, subtitlePaint)
+            return 98f
+        }
+
+        fun drawFooter(c: Canvas, pageNum: Int) {
+            c.drawLine(MARGIN_X, PAGE_HEIGHT - 48f, PAGE_WIDTH - MARGIN_X, PAGE_HEIGHT - 48f, borderPaint)
+            c.drawText(
+                "Employee Self-Service Attendance Copy  ·  Mal Municipality, Mal, Jalpaiguri",
+                MARGIN_X,
+                PAGE_HEIGHT - 30f,
+                mutedPaint
+            )
+            c.drawText("Page $pageNum", PAGE_WIDTH - MARGIN_X - 32f, PAGE_HEIGHT - 30f, mutedPaint)
+        }
+
+        var y = drawHeader(canvas)
+
+        // Employee Info Box
+        canvas.drawText("Employee Details", MARGIN_X, y, sectionPaint)
+        y += 8f
+        canvas.drawRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + 48f, boxBgPaint)
+        canvas.drawRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + 48f, borderPaint)
+        canvas.drawText("Name: ${employee.fullName}    |    Code: ${employee.employeeCode}", MARGIN_X + 10f, y + 18f, boldBodyPaint)
+        canvas.drawText(
+            "Dept: ${employee.department}    |    Designation: ${employee.designation}    |    Phone: ${employee.deviceModel ?: "Pending"}",
+            MARGIN_X + 10f,
+            y + 34f,
+            bodyPaint
+        )
+        y += 66f
+
+        // Monthly Summary KPI Box
+        canvas.drawText("Monthly Summary", MARGIN_X, y, sectionPaint)
+        y += 8f
+        canvas.drawRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + 32f, borderPaint)
+        canvas.drawText(
+            "Days Logged: ${sorted.size}    |    On-Time: $onTimeCount    |    Late: $lateCount    |    Early Dep.: $earlyCount    |    CL Deducted: ${employee.monthlyClDeducted}",
+            MARGIN_X + 10f,
+            y + 20f,
+            boldBodyPaint
+        )
+        y += 50f
+
+        canvas.drawText("Daily Check-In / Check-Out Log (IST)", MARGIN_X, y, sectionPaint)
+        y += 14f
+
+        val cols = floatArrayOf(MARGIN_X, 118f, 200f, 282f, 342f, 404f)
+        fun drawTableHeader(c: Canvas, curY: Float): Float {
+            c.drawText("Date (IST)", cols[0], curY, boldBodyPaint)
+            c.drawText("Check-In", cols[1], curY, boldBodyPaint)
+            c.drawText("Check-Out", cols[2], curY, boldBodyPaint)
+            c.drawText("Distance", cols[3], curY, boldBodyPaint)
+            c.drawText("Early?", cols[4], curY, boldBodyPaint)
+            c.drawText("Status", cols[5], curY, boldBodyPaint)
+            c.drawLine(MARGIN_X, curY + 5f, PAGE_WIDTH - MARGIN_X, curY + 5f, borderPaint)
+            return curY + 18f
+        }
+
+        y = drawTableHeader(canvas, y)
+
+        if (sorted.isEmpty()) {
+            canvas.drawText("No attendance records found for this period.", MARGIN_X, y, mutedPaint)
+        } else {
+            for (rec in sorted) {
+                if (y > PAGE_HEIGHT - 74f) {
+                    drawFooter(canvas, pageNumber)
+                    pdf.finishPage(page)
+                    pageNumber += 1
+                    page = pdf.startPage(
+                        PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create()
+                    )
+                    canvas = page.canvas
+                    y = drawHeader(canvas)
+                    y = drawTableHeader(canvas, y)
+                }
+                canvas.drawText(rec.dateIst, cols[0], y, bodyPaint)
+                canvas.drawText(WbOfficeTimingEngine.formatTimeIst(rec.checkInTimestamp), cols[1], y, bodyPaint)
+                canvas.drawText(WbOfficeTimingEngine.formatTimeIst(rec.checkOutTimestamp), cols[2], y, bodyPaint)
+                canvas.drawText(
+                    rec.checkInDistance?.let { String.format("%.1fm", it) } ?: "—",
+                    cols[3],
+                    y,
+                    bodyPaint
+                )
+                canvas.drawText(if (rec.earlyDeparture) "Yes" else "No", cols[4], y, bodyPaint)
+                canvas.drawText(rec.status.take(24), cols[5], y, bodyPaint)
+                y += 16f
+            }
+        }
+
+        drawFooter(canvas, pageNumber)
+        pdf.finishPage(page)
+
+        val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val pdfFile = File(exportDir, "$title.pdf")
+        FileOutputStream(pdfFile).use { out ->
+            pdf.writeTo(out)
+        }
+        pdf.close()
+
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            pdfFile
+        )
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_SUBJECT, "Monthly Attendance Report - ${employee.fullName} ($monthLabel)")
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(shareIntent, "Download / Share My Monthly Report PDF"))
+    }
 }
