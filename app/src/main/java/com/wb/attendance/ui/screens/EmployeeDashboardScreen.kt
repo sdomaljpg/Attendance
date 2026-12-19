@@ -16,10 +16,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,9 +33,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +52,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.wb.attendance.data.model.AttendanceRecord
@@ -57,6 +65,7 @@ import com.wb.attendance.data.model.UserProfile
 import com.wb.attendance.data.repository.AttendanceRepository
 import com.wb.attendance.domain.WbOfficeTimingEngine
 import com.wb.attendance.location.GeofenceAntiSpoofManager
+import com.wb.attendance.ui.components.MunicipalityWatermarkBackground
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -76,6 +85,8 @@ fun EmployeeDashboardScreen(
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var activePunchMode by remember { mutableStateOf<String?>(null) } // "CHECK_IN" or "CHECK_OUT"
     var isBusy by remember { mutableStateOf(false) }
+    var mustChangePassword by remember(profile.uid) { mutableStateOf(profile.mustChangePassword) }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -156,7 +167,15 @@ fun EmployeeDashboardScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Employee Attendance") },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    actionIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ),
                 actions = {
+                    IconButton(onClick = { showChangePasswordDialog = true }) {
+                        Icon(Icons.Default.Key, contentDescription = "Change Password")
+                    }
                     IconButton(onClick = { refreshLocationAndChecks() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh GPS")
                     }
@@ -170,10 +189,10 @@ fun EmployeeDashboardScreen(
             )
         }
     ) { padding ->
+        MunicipalityWatermarkBackground(modifier = Modifier.padding(padding)) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -200,6 +219,32 @@ fun EmployeeDashboardScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (profile.monthlyClDeducted > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                             )
+                        }
+                    }
+                }
+            }
+
+            if (mustChangePassword) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF3C7))
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text(
+                                text = "Default Password Active",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "You logged in with an administrator-issued default password. Change it now to secure your attendance account.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(onClick = { showChangePasswordDialog = true }) {
+                                Text("Change Default Password")
+                            }
                         }
                     }
                 }
@@ -344,6 +389,7 @@ fun EmployeeDashboardScreen(
                 }
             }
         }
+        }
     }
 
     if (activePunchMode != null && geofenceCheck != null) {
@@ -385,4 +431,94 @@ fun EmployeeDashboardScreen(
             )
         }
     }
+
+    if (showChangePasswordDialog) {
+        ChangePasswordDialog(
+            onDismiss = { showChangePasswordDialog = false },
+            onSubmit = { currentPwd, newPwd, onError ->
+                scope.launch {
+                    val result = repository.changeEmployeePassword(currentPwd, newPwd)
+                    if (result.isSuccess) {
+                        mustChangePassword = false
+                        showChangePasswordDialog = false
+                        statusBanner = "Password updated successfully. Use your new password on future logins."
+                    } else {
+                        onError(result.exceptionOrNull()?.localizedMessage ?: "Failed to update password.")
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ChangePasswordDialog(
+    onDismiss: () -> Unit,
+    onSubmit: (currentPassword: String, newPassword: String, onError: (String) -> Unit) -> Unit
+) {
+    var currentPassword by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Change Login Password") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Enter your current/default password and choose a new personal password (minimum 6 characters).",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = currentPassword,
+                    onValueChange = { currentPassword = it; errorText = null },
+                    label = { Text("Current / Default Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                )
+                OutlinedTextField(
+                    value = newPassword,
+                    onValueChange = { newPassword = it; errorText = null },
+                    label = { Text("New Password (min 6 chars)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                )
+                OutlinedTextField(
+                    value = confirmPassword,
+                    onValueChange = { confirmPassword = it; errorText = null },
+                    label = { Text("Confirm New Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                )
+                if (errorText != null) {
+                    Text(
+                        text = errorText!!,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    when {
+                        currentPassword.isBlank() -> errorText = "Enter your current password."
+                        newPassword.length < 6 -> errorText = "New password must be at least 6 characters."
+                        newPassword != confirmPassword -> errorText = "New passwords do not match."
+                        else -> onSubmit(currentPassword, newPassword) { errorText = it }
+                    }
+                }
+            ) {
+                Text("Update Password")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }

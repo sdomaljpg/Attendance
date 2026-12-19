@@ -1,3 +1,10 @@
 <resources>
-    <style name="Theme.WBAttendanceShield" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.WBAttendanceShield" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFF7ED</item>
+        <item name="android:colorPrimary">#C2410C</item>
+        <item name="android:colorAccent">#EA580C</item>
+        <item name="android:statusBarColor">#FFF7ED</item>
+        <item name="android:navigationBarColor">#FFF7ED</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
 </resources>

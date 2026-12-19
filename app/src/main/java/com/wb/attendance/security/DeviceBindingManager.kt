@@ -18,6 +18,9 @@ class DeviceBindingManager(private val context: Context) {
     companion object {
         private const val PREFS_FILE = "wb_attendance_secure_device_prefs"
         private const val KEY_INSTALL_UUID = "install_uuid"
+        private const val KEY_REMEMBER_ENABLED = "remember_me_enabled"
+        private const val KEY_REMEMBER_EMAIL = "remember_me_email"
+        private const val KEY_REMEMBER_PASSWORD = "remember_me_password"
         const val UNAUTHORIZED_DEVICE_MESSAGE =
             "Unauthorized Device: Account locked to another phone. Contact Executive Officer to reset."
     }
@@ -73,5 +76,29 @@ class DeviceBindingManager(private val context: Context) {
     fun verifyBoundDevice(boundDeviceId: String?): Boolean {
         if (boundDeviceId.isNullOrBlank()) return false
         return boundDeviceId == getDeviceFingerprint()
+    }
+
+    fun saveRememberedCredentials(email: String, password: String) {
+        encryptedPrefs.edit()
+            .putBoolean(KEY_REMEMBER_ENABLED, true)
+            .putString(KEY_REMEMBER_EMAIL, email.trim())
+            .putString(KEY_REMEMBER_PASSWORD, password)
+            .apply()
+    }
+
+    fun clearRememberedCredentials() {
+        encryptedPrefs.edit()
+            .putBoolean(KEY_REMEMBER_ENABLED, false)
+            .remove(KEY_REMEMBER_EMAIL)
+            .remove(KEY_REMEMBER_PASSWORD)
+            .apply()
+    }
+
+    fun loadRememberedCredentials(): Triple<Boolean, String, String> {
+        val enabled = encryptedPrefs.getBoolean(KEY_REMEMBER_ENABLED, false)
+        if (!enabled) return Triple(false, "", "")
+        val savedEmail = encryptedPrefs.getString(KEY_REMEMBER_EMAIL, "") ?: ""
+        val savedPassword = encryptedPrefs.getString(KEY_REMEMBER_PASSWORD, "") ?: ""
+        return Triple(true, savedEmail, savedPassword)
     }
 }

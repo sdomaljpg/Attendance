@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M48,0 L464,0 Q512,0 512,48 L512,464 Q512,512 464,512 L48,512 Q0,512 0,464 L0,48 Q0,0 48,0 Z" />
+
+    <!-- Outer Shield -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#2D3192"
+        android:strokeWidth="12"
+        android:strokeLineJoin="round"
+        android:pathData="M42,78 Q160,18 256,14 Q352,18 470,78 L434,118 Q440,250 426,376 L86,376 Q72,250 78,118 Z" />
+
+    <!-- Inner Shield Border -->
+    <path
+        android:strokeColor="#2D3192"
+        android:strokeWidth="5"
+        android:strokeLineJoin="round"
+        android:pathData="M56,84 Q164,30 256,26 Q348,30 456,84 L422,122 Q428,248 415,366 L97,366 Q84,248 90,122 Z" />
+
+    <!-- Rising Orange Sun -->
+    <path
+        android:fillColor="#F48220"
+        android:pathData="M256,112 A64,64 0 1,0 256,240 A64,64 0 1,0 256,112 Z" />
+
+    <!-- White Halo Inside Sun -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M248,244 C242,214 236,176 258,144 C276,172 272,212 264,244 Z" />
+
+    <!-- Green Sprout Stem -->
+    <path
+        android:fillColor="#009245"
+        android:pathData="M255,362 C254,322 256,268 256,205 C256,184 260,164 264,156 C266,178 263,206 261,232 C260,278 259,324 259,362 Z" />
+
+    <!-- Sprout Leaves -->
+    <path
+        android:fillColor="#009245"
+        android:pathData="M256,308 C234,292 214,274 206,250 C228,258 246,276 256,294 Z" />
+    <path
+        android:fillColor="#009245"
+        android:pathData="M259,296 C280,282 296,262 304,236 C284,246 268,266 259,284 Z" />
+    <path
+        android:fillColor="#009245"
+        android:pathData="M256,268 C236,250 218,228 214,202 C234,214 248,234 256,254 Z" />
+    <path
+        android:fillColor="#009245"
+        android:pathData="M260,256 C280,238 296,216 302,192 C284,202 270,222 260,242 Z" />
+
+    <!-- Left Blue Sweeping M Pillar -->
+    <path
+        android:fillColor="#2D3192"
+        android:pathData="M96,356 L130,250 Q138,228 152,248 L178,290 Q186,302 194,286 L208,252 L134,106 L138,104 L222,240 L234,352 L206,354 L202,288 L186,320 Q178,332 168,318 L146,284 L122,358 Z" />
+
+    <!-- Right Blue Sweeping M Pillar -->
+    <path
+        android:fillColor="#2D3192"
+        android:pathData="M416,356 L382,250 Q374,228 360,248 L334,290 Q326,302 318,286 L304,252 L378,106 L374,104 L290,240 L278,352 L306,354 L310,288 L326,320 Q334,332 344,318 L366,284 L390,358 Z" />
+
+    <!-- Folded Ribbon Tails -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#2D3192"
+        android:strokeWidth="8"
+        android:strokeLineJoin="round"
+        android:pathData="M62,414 L12,456 Q52,496 130,494 L136,468 Q76,472 52,442 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#2D3192"
+        android:strokeWidth="8"
+        android:strokeLineJoin="round"
+        android:pathData="M450,414 L500,456 Q460,496 382,494 L376,468 Q436,472 460,442 Z" />
+
+    <!-- Bottom Ribbon Banner -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#2D3192"
+        android:strokeWidth="9"
+        android:strokeLineJoin="round"
+        android:pathData="M52,384 Q256,398 460,384 L448,456 Q256,472 64,456 Z" />
+
+    <!-- Motto & Municipality Bar Lines inside Ribbon -->
+    <path
+        android:fillColor="#2D3192"
+        android:pathData="M116,408 L396,408 L396,418 L116,418 Z" />
+    <path
+        android:fillColor="#2D3192"
+        android:pathData="M148,434 L364,434 L364,446 L148,446 Z" />
+</vector>

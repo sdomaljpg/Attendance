@@ -1,5 +1,6 @@
 package com.wb.attendance.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,18 +9,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -32,6 +38,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import com.wb.attendance.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +61,7 @@ import com.wb.attendance.data.model.UserProfile
 import com.wb.attendance.data.repository.AttendanceRepository
 import com.wb.attendance.domain.WbOfficeTimingEngine
 import com.wb.attendance.export.CsvExporter
+import com.wb.attendance.ui.components.MunicipalityWatermarkBackground
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -83,6 +94,7 @@ fun ExecutiveDashboardScreen(
     var showMonthlyReport by remember { mutableStateOf(false) }
     var showAuditLog by remember { mutableStateOf(false) }
     var enrollTargetEmployee by remember { mutableStateOf<UserProfile?>(null) }
+    var deleteTargetEmployee by remember { mutableStateOf<UserProfile?>(null) }
 
     if (showAuditLog) {
         SecurityAuditLogScreen(
@@ -155,7 +167,22 @@ fun ExecutiveDashboardScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Executive Officer Console") },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    actionIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ),
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_mal_municipality_logo),
+                            contentDescription = "Mal Municipality Crest",
+                            modifier = Modifier.size(30.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Executive Officer Console")
+                    }
+                },
                 actions = {
                     IconButton(onClick = { showAuditLog = true }) {
                         Icon(Icons.Default.Security, contentDescription = "Security Audit Log")
@@ -189,10 +216,10 @@ fun ExecutiveDashboardScreen(
             )
         }
     ) { padding ->
+        MunicipalityWatermarkBackground(modifier = Modifier.padding(padding)) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -324,12 +351,22 @@ fun ExecutiveDashboardScreen(
                                 enabled = emp.isDeviceBound,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Reset Bound Device")
+                                Text("Reset Device")
+                            }
+                            IconButton(
+                                onClick = { deleteTargetEmployee = emp }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "Delete Staff ${emp.fullName}",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
                             }
                         }
                     }
                 }
             }
+        }
         }
     }
 
@@ -380,9 +417,10 @@ fun ExecutiveDashboardScreen(
                                 designation = draft.designation,
                                 email = draft.email,
                                 initialPassword = draft.initialPassword,
-                                faceVector = vectorCsv
+                                faceVector = vectorCsv,
+                                mustChangePassword = draft.mustChangePassword
                             )
-                            bannerMessage = "Registered ${draft.fullName} with live photo facial vector"
+                            bannerMessage = "Registered ${draft.fullName} with live photo & default password"
                         } catch (e: Exception) {
                             bannerMessage = "Registration error: ${e.localizedMessage}"
                         }
@@ -391,6 +429,40 @@ fun ExecutiveDashboardScreen(
                 onCancel = { pendingRegistrationDraft = null }
             )
         }
+    }
+
+    if (deleteTargetEmployee != null) {
+        val target = deleteTargetEmployee!!
+        AlertDialog(
+            onDismissRequest = { deleteTargetEmployee = null },
+            title = { Text("Delete Staff Member?") },
+            text = {
+                Text(
+                    "Remove ${target.fullName} (${target.employeeCode}) from the active staff register? This action is logged in the Security Audit Log."
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    onClick = {
+                        deleteTargetEmployee = null
+                        scope.launch {
+                            try {
+                                repository.deleteEmployee(target)
+                                bannerMessage = "Deleted staff member ${target.fullName}"
+                            } catch (e: Exception) {
+                                bannerMessage = "Delete failed: ${e.localizedMessage}"
+                            }
+                        }
+                    }
+                ) {
+                    Text("Confirm Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTargetEmployee = null }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showOfficeDialog) {
@@ -429,7 +501,8 @@ private data class EmployeeRegistrationDraft(
     val department: String,
     val designation: String,
     val email: String,
-    val initialPassword: String
+    val initialPassword: String,
+    val mustChangePassword: Boolean
 )
 
 @Composable
@@ -442,7 +515,8 @@ private fun RegisterEmployeeDialog(
     var dept by remember { mutableStateOf("") }
     var desig by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("Mal@1234") }
+    var requireChange by remember { mutableStateOf(true) }
 
     val canProceed = name.isNotBlank() && code.isNotBlank() && email.isNotBlank() && password.length >= 6
 
@@ -452,7 +526,7 @@ private fun RegisterEmployeeDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Step 1 of 2: Enter official profile details, then capture a live front-camera photo to enroll facial landmarks.",
+                    text = "Step 1 of 2: Enter official details and a default password (staff can change it on their phone after login).",
                     style = MaterialTheme.typography.bodySmall
                 )
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") })
@@ -460,7 +534,14 @@ private fun RegisterEmployeeDialog(
                 OutlinedTextField(value = dept, onValueChange = { dept = it }, label = { Text("Department") })
                 OutlinedTextField(value = desig, onValueChange = { desig = it }, label = { Text("Designation") })
                 OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Official Email") })
-                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Initial Password (min 6 chars)") })
+                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Default Password (min 6 chars)") })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = requireChange, onCheckedChange = { requireChange = it })
+                    Text(
+                        text = "Prompt staff to change password on 1st phone login",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
         },
         confirmButton = {
@@ -474,7 +555,8 @@ private fun RegisterEmployeeDialog(
                             department = dept.trim().ifBlank { "General Administration" },
                             designation = desig.trim().ifBlank { "Assistant" },
                             email = email.trim(),
-                            initialPassword = password
+                            initialPassword = password,
+                            mustChangePassword = requireChange
                         )
                     )
                 }

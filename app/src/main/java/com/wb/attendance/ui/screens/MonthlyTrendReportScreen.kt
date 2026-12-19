@@ -35,6 +35,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +58,7 @@ import com.wb.attendance.data.repository.AttendanceRepository
 import com.wb.attendance.domain.WbOfficeTimingEngine
 import com.wb.attendance.export.CsvExporter
 import com.wb.attendance.export.PdfReportExporter
+import com.wb.attendance.ui.components.MunicipalityWatermarkBackground
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -179,6 +181,12 @@ fun MonthlyTrendReportScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Trend Report") },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    actionIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -215,10 +223,10 @@ fun MonthlyTrendReportScreen(
             )
         }
     ) { padding ->
+        MunicipalityWatermarkBackground(modifier = Modifier.padding(padding)) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -426,6 +434,7 @@ fun MonthlyTrendReportScreen(
                     }
                 }
             }
+        }
         }
     }
 

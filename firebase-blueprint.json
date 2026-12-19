@@ -17,9 +17,38 @@
         "faceVector": { "type": "string", "maxLength": 1024 },
         "faceEnrolledAtIst": { "type": "string", "maxLength": 64 },
         "monthlyLateCount": { "type": "number" },
-        "monthlyClDeducted": { "type": "number" }
+        "monthlyClDeducted": { "type": "number" },
+        "mustChangePassword": { "type": "boolean" }
       },
       "required": ["uid", "email", "fullName", "employeeCode", "role"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted Executive Officer grant document at admins/{uid} for single-lookup RBAC.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "fullName": { "type": "string", "maxLength": 100 },
+        "designation": { "type": "string", "maxLength": 80 },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email"]
+    },
+    "AdminInvite": {
+      "title": "AdminInvite",
+      "description": "Administrator-issued Executive Officer Google email authorization stored at admin_invites/{lowercaseEmail}.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "fullName": { "type": "string", "maxLength": 100 },
+        "designation": { "type": "string", "maxLength": 80 },
+        "department": { "type": "string", "maxLength": 80 },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "grantedBy", "createdAt"]
     },
     "OfficeSettings": {
       "title": "OfficeSettings",
@@ -77,13 +106,18 @@
           "type": "string",
           "enum": [
             "DEVICE_RESET",
+            "STAFF_DELETED",
             "UNAUTHORIZED_DEVICE",
             "LOCATION_OFF_BLOCK",
             "MOCK_GPS_BLOCK",
             "AUTO_TIME_DISABLED",
             "GEOFENCE_BREACH",
             "FACE_VERIFICATION_FAILED",
-            "OFFICE_GEOFENCE_UPDATED"
+            "OFFICE_GEOFENCE_UPDATED",
+            "APK_RELEASE_PUBLISHED",
+            "EMPLOYEE_SELF_REGISTERED",
+            "EXECUTIVE_OFFICER_CREATED",
+            "EXECUTIVE_OFFICER_REVOKED"
           ]
         },
         "severity": { "type": "string", "enum": ["CRITICAL", "WARNING", "ADMIN"] },
@@ -99,12 +133,40 @@
         "timestamp": { "type": "string", "format": "date-time" }
       },
       "required": ["logId", "eventType", "severity", "actorUid", "details", "timestamp"]
+    },
+    "AppRelease": {
+      "title": "AppRelease",
+      "description": "Uploaded Android APK release metadata stored at app_releases/{releaseId} for Executive Officer download and sharing.",
+      "type": "object",
+      "properties": {
+        "releaseId": { "type": "string", "maxLength": 128 },
+        "versionName": { "type": "string", "maxLength": 40 },
+        "fileName": { "type": "string", "maxLength": 120 },
+        "sizeBytes": { "type": "number" },
+        "downloadUrl": { "type": "string", "maxLength": 2048 },
+        "storagePath": { "type": "string", "maxLength": 512 },
+        "releaseNotes": { "type": "string", "maxLength": 600 },
+        "storageType": { "type": "string", "enum": ["firebase_storage", "external_url"] },
+        "uploadedBy": { "type": "string", "maxLength": 128 },
+        "uploadedByLabel": { "type": "string", "maxLength": 100 },
+        "uploadedAtIst": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["releaseId", "versionName", "fileName", "downloadUrl", "storageType", "uploadedBy", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{uid}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "User profiles, role assignments, boundDeviceId lock, and enrolled faceVector."
+      "description": "User profiles, role assignments, boundDeviceId lock, mustChangePassword flag, and enrolled faceVector."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Trusted Executive Officer grants for single-lookup RBAC."
+    },
+    "/admin_invites/{email}": {
+      "schema": { "$ref": "#/entities/AdminInvite" },
+      "description": "Administrator-authorized Google emails granted Executive Officer access on desktop sign-in."
     },
     "/settings/{docId}": {
       "schema": { "$ref": "#/entities/OfficeSettings" },
@@ -117,6 +179,10 @@
     "/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/SecurityAuditLog" },
       "description": "Append-only security event log readable only by Executive Officers."
+    },
+    "/app_releases/{releaseId}": {
+      "schema": { "$ref": "#/entities/AppRelease" },
+      "description": "Published Android APK releases (latest and version history) managed by Administrators and Executive Officers."
     }
   }
 }

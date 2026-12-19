@@ -17,9 +17,9 @@
         android:name=".AttendanceApp"
         android:allowBackup="false"
         android:fullBackupContent="false"
-        android:icon="@android:drawable/ic_lock_idle_lock"
+        android:icon="@drawable/ic_mal_municipality_logo"
         android:label="@string/app_name"
-        android:roundIcon="@android:drawable/ic_lock_idle_lock"
+        android:roundIcon="@drawable/ic_mal_municipality_logo"
         android:supportsRtl="true"
         android:theme="@style/Theme.WBAttendanceShield">
 

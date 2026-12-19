@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +42,7 @@ import com.wb.attendance.data.model.SecurityEventType
 import com.wb.attendance.data.model.SecuritySeverity
 import com.wb.attendance.data.repository.AttendanceRepository
 import com.wb.attendance.domain.WbOfficeTimingEngine
+import com.wb.attendance.ui.components.MunicipalityWatermarkBackground
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,6 +83,11 @@ fun SecurityAuditLogScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Security Audit Log") },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -89,10 +96,10 @@ fun SecurityAuditLogScreen(
             )
         }
     ) { padding ->
+        MunicipalityWatermarkBackground(modifier = Modifier.padding(padding)) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -182,6 +189,7 @@ fun SecurityAuditLogScreen(
                     }
                 }
             }
+        }
         }
     }
 }

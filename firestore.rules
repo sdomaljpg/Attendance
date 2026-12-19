@@ -28,20 +28,32 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 150 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidEmailDocId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 254 && id.matches('^[^/\\s]+@[^/\\s]+\\.[^/\\s]+$');
+    }
+
+    // Primary Administrator (sdomaljpg@gmail.com) — can create/revoke Executive Officer logins
     function isBootstrappedAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'sdomaljpg@gmail.com';
+      return isVerifiedUser() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'sdomaljpg@gmail.com';
+    }
+
+    // Administrator OR any Executive Officer granted via /admins/{uid} or /admin_invites/{email}
+    function isExecutiveOfficer() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() && (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+          (
+            request.auth.token.email is string &&
+            exists(/databases/$(database)/documents/admin_invites/$(request.auth.token.email.lower()))
+          )
+        )
+      );
     }
 
     function getUserData() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
-    }
-
-    function isExecutiveOfficer() {
-      return isBootstrappedAdmin() || (
-        isVerifiedUser() &&
-        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-        getUserData().role == 'executive_officer'
-      );
     }
 
     function isBoundDevice(submittedDeviceId) {
@@ -50,6 +62,30 @@ service cloud.firestore {
     }
 
     // Validation Blueprints (Anti-Update-Gap)
+    function isValidAdminRole(data, adminId) {
+      return data.keys().hasAll(['uid', 'email']) &&
+        data.keys().hasOnly(['uid', 'email', 'fullName', 'designation', 'grantedBy', 'createdAt']) &&
+        data.uid == adminId &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        (!('fullName' in data) || data.fullName == null || (data.fullName is string && data.fullName.size() <= 100)) &&
+        (!('designation' in data) || data.designation == null || (data.designation is string && data.designation.size() <= 80)) &&
+        (!('grantedBy' in data) || data.grantedBy == null || (data.grantedBy is string && data.grantedBy.size() <= 128)) &&
+        (!('createdAt' in data) || data.createdAt == null || data.createdAt is timestamp);
+    }
+
+    function isValidAdminInvite(data, emailId) {
+      return data.keys().hasAll(['email', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'fullName', 'designation', 'department', 'grantedBy', 'createdAt']) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.email.lower() == emailId.lower() &&
+        data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        (!('fullName' in data) || data.fullName == null || (data.fullName is string && data.fullName.size() <= 100)) &&
+        (!('designation' in data) || data.designation == null || (data.designation is string && data.designation.size() <= 80)) &&
+        (!('department' in data) || data.department == null || (data.department is string && data.department.size() <= 80));
+    }
+
     function isValidOfficeSettings(data) {
       return data.keys().hasAll(['officeName', 'latitude', 'longitude', 'radiusMetres']) &&
         data.keys().hasOnly(['officeName', 'latitude', 'longitude', 'radiusMetres', 'updatedBy', 'updatedAt']) &&
@@ -66,7 +102,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'uid', 'email', 'fullName', 'employeeCode', 'department', 'designation',
           'role', 'boundDeviceId', 'deviceModel', 'faceVector', 'faceEnrolledAtIst',
-          'monthlyLateCount', 'monthlyClDeducted', 'createdAt', 'updatedAt'
+          'monthlyLateCount', 'monthlyClDeducted', 'mustChangePassword', 'createdAt', 'updatedAt'
         ]) &&
         data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
@@ -79,8 +115,9 @@ service cloud.firestore {
         (!('deviceModel' in data) || data.deviceModel == null || (data.deviceModel is string && data.deviceModel.size() <= 120)) &&
         (!('faceVector' in data) || data.faceVector == null || (data.faceVector is string && data.faceVector.size() <= 1024)) &&
         (!('faceEnrolledAtIst' in data) || data.faceEnrolledAtIst == null || (data.faceEnrolledAtIst is string && data.faceEnrolledAtIst.size() <= 64)) &&
-        (!('monthlyLateCount' in data) || data.monthlyLateCount is number) &&
-        (!('monthlyClDeducted' in data) || data.monthlyClDeducted is number) &&
+        (!('monthlyLateCount' in data) || (data.monthlyLateCount is number && data.monthlyLateCount >= 0)) &&
+        (!('monthlyClDeducted' in data) || (data.monthlyClDeducted is number && data.monthlyClDeducted >= 0)) &&
+        (!('mustChangePassword' in data) || data.mustChangePassword is bool) &&
         (!('createdAt' in data) || data.createdAt == null || data.createdAt is timestamp) &&
         (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp);
     }
@@ -129,8 +166,11 @@ service cloud.firestore {
         ]) &&
         data.logId is string && data.logId.size() >= 1 && data.logId.size() <= 128 &&
         data.eventType in [
-          'DEVICE_RESET', 'UNAUTHORIZED_DEVICE', 'LOCATION_OFF_BLOCK', 'MOCK_GPS_BLOCK',
-          'AUTO_TIME_DISABLED', 'GEOFENCE_BREACH', 'FACE_VERIFICATION_FAILED', 'OFFICE_GEOFENCE_UPDATED'
+          'DEVICE_RESET', 'STAFF_DELETED', 'UNAUTHORIZED_DEVICE', 'LOCATION_OFF_BLOCK',
+          'MOCK_GPS_BLOCK', 'AUTO_TIME_DISABLED', 'GEOFENCE_BREACH',
+          'FACE_VERIFICATION_FAILED', 'OFFICE_GEOFENCE_UPDATED',
+          'APK_RELEASE_PUBLISHED', 'EMPLOYEE_SELF_REGISTERED',
+          'EXECUTIVE_OFFICER_CREATED', 'EXECUTIVE_OFFICER_REVOKED'
         ] &&
         data.severity in ['CRITICAL', 'WARNING', 'ADMIN'] &&
         data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
@@ -145,6 +185,50 @@ service cloud.firestore {
         (!('actorLabel' in data) || data.actorLabel == null || (data.actorLabel is string && data.actorLabel.size() <= 100));
     }
 
+    function isValidAppRelease(data) {
+      return data.keys().hasAll(['releaseId', 'versionName', 'fileName', 'downloadUrl', 'storageType', 'uploadedBy', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'releaseId', 'versionName', 'fileName', 'sizeBytes', 'downloadUrl', 'storagePath',
+          'releaseNotes', 'storageType', 'uploadedBy', 'uploadedByLabel', 'uploadedAtIst', 'updatedAt'
+        ]) &&
+        data.releaseId is string && data.releaseId.size() >= 1 && data.releaseId.size() <= 128 &&
+        data.versionName is string && data.versionName.size() >= 1 && data.versionName.size() <= 40 &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120 &&
+        data.downloadUrl is string && data.downloadUrl.size() >= 8 && data.downloadUrl.size() <= 2048 &&
+        data.downloadUrl.matches('^https://.*') &&
+        data.storageType in ['firebase_storage', 'external_url'] &&
+        data.uploadedBy is string && data.uploadedBy.size() >= 1 && data.uploadedBy.size() <= 128 &&
+        data.updatedAt is timestamp &&
+        (!('sizeBytes' in data) || data.sizeBytes == null || (data.sizeBytes is number && data.sizeBytes >= 0)) &&
+        (!('storagePath' in data) || data.storagePath == null || (data.storagePath is string && data.storagePath.size() <= 512)) &&
+        (!('releaseNotes' in data) || data.releaseNotes == null || (data.releaseNotes is string && data.releaseNotes.size() <= 600)) &&
+        (!('uploadedByLabel' in data) || data.uploadedByLabel == null || (data.uploadedByLabel is string && data.uploadedByLabel.size() <= 100)) &&
+        (!('uploadedAtIst' in data) || data.uploadedAtIst == null || (data.uploadedAtIst is string && data.uploadedAtIst.size() <= 64));
+    }
+
+    // 0. Trusted Executive Officer RBAC grants (Administrator managed)
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isExecutiveOfficer());
+      allow list: if isExecutiveOfficer();
+      allow create, update: if isBootstrappedAdmin() && isValidId(adminId) && isValidAdminRole(incoming(), adminId);
+      allow delete: if isBootstrappedAdmin() && isValidId(adminId);
+    }
+
+    // 0b. Administrator-authorized Executive Officer Google email invites
+    match /admin_invites/{emailId} {
+      allow get: if isValidEmailDocId(emailId) && (
+        isBootstrappedAdmin() ||
+        (isVerifiedUser() && request.auth.token.email is string && request.auth.token.email.lower() == emailId.lower())
+      );
+      allow list: if isBootstrappedAdmin();
+      allow create, update: if isBootstrappedAdmin() &&
+        isValidEmailDocId(emailId) &&
+        isValidAdminInvite(incoming(), emailId) &&
+        incoming().grantedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow delete: if isBootstrappedAdmin() && isValidEmailDocId(emailId);
+    }
+
     // 1. Office Settings (30m GPS coordinates & radius)
     match /settings/{docId} {
       allow get: if isSignedIn() && isValidId(docId);
@@ -156,13 +240,30 @@ service cloud.firestore {
     // 2. Employee & Officer Profiles (PII isolated to owner or Executive Officer)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isExecutiveOfficer());
-      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isExecutiveOfficer());
-      allow create: if isExecutiveOfficer() && isValidId(userId) && isValidUserProfile(incoming()) && incoming().uid == userId;
-      allow delete: if isExecutiveOfficer() && isValidId(userId);
+      allow list: if isExecutiveOfficer() || (isSignedIn() && existing().uid == request.auth.uid);
+      allow create: if isValidId(userId) && isValidUserProfile(incoming()) && incoming().uid == userId && (
+        isBootstrappedAdmin() ||
+        (isExecutiveOfficer() && incoming().role == 'employee') || (
+          isSignedIn() &&
+          request.auth.uid == userId &&
+          request.auth.token.email is string &&
+          incoming().email.lower() == request.auth.token.email.lower() &&
+          incoming().role == 'employee' &&
+          (!('monthlyLateCount' in incoming()) || incoming().monthlyLateCount == 0) &&
+          (!('monthlyClDeducted' in incoming()) || incoming().monthlyClDeducted == 0) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time
+        )
+      );
+      allow delete: if isValidId(userId) && (
+        isBootstrappedAdmin() ||
+        (isExecutiveOfficer() && existing().role == 'employee')
+      );
 
       allow update: if isValidId(userId) && isValidUserProfile(incoming()) && (
-        isExecutiveOfficer() || (
-          isVerifiedUser() &&
+        isBootstrappedAdmin() ||
+        (isExecutiveOfficer() && existing().role == 'employee' && incoming().role == 'employee') || (
+          isSignedIn() &&
           request.auth.uid == userId &&
           existing().boundDeviceId == null &&
           incoming().boundDeviceId is string &&
@@ -170,6 +271,13 @@ service cloud.firestore {
           incoming().uid == existing().uid &&
           incoming().role == existing().role &&
           incoming().diff(existing()).affectedKeys().hasOnly(['boundDeviceId', 'deviceModel'])
+        ) || (
+          isSignedIn() &&
+          request.auth.uid == userId &&
+          incoming().mustChangePassword == false &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['mustChangePassword', 'updatedAt'])
         )
       );
     }
@@ -177,11 +285,11 @@ service cloud.firestore {
     // 3. Attendance Logs (Anti-tamper, Lat/Long stamped & Server Timestamp enforced)
     match /attendance/{recordId} {
       allow get: if isSignedIn() && isValidId(recordId) && (existing().uid == request.auth.uid || isExecutiveOfficer());
-      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isExecutiveOfficer());
+      allow list: if isExecutiveOfficer() || (isSignedIn() && existing().uid == request.auth.uid);
 
       allow create: if isValidId(recordId) && isValidAttendanceRecord(incoming()) && (
         isExecutiveOfficer() || (
-          isVerifiedUser() &&
+          isSignedIn() &&
           incoming().uid == request.auth.uid &&
           isBoundDevice(incoming().deviceId) &&
           incoming().checkInDistance is number &&
@@ -194,7 +302,7 @@ service cloud.firestore {
 
       allow update: if isValidId(recordId) && isValidAttendanceRecord(incoming()) && (
         isExecutiveOfficer() || (
-          isVerifiedUser() &&
+          isSignedIn() &&
           existing().uid == request.auth.uid &&
           incoming().uid == existing().uid &&
           isBoundDevice(incoming().deviceId) &&
@@ -218,13 +326,25 @@ service cloud.firestore {
     match /audit_logs/{logId} {
       allow get: if isExecutiveOfficer() && isValidId(logId);
       allow list: if isExecutiveOfficer();
-      allow create: if isVerifiedUser() && isValidId(logId) && isValidAuditLog(incoming()) &&
+      allow create: if isSignedIn() && isValidId(logId) && isValidAuditLog(incoming()) &&
         incoming().actorUid == request.auth.uid &&
         incoming().timestamp == request.time;
       allow update, delete: if false;
     }
 
-    // 5. Connection test path for Firestore health probe
+    // 5. Published Mobile App APK Releases (Administrator & Executive Officer managed)
+    match /app_releases/{releaseId} {
+      allow get: if isExecutiveOfficer() && isValidId(releaseId);
+      allow list: if isExecutiveOfficer();
+      allow create, update: if isExecutiveOfficer() &&
+        isValidId(releaseId) &&
+        isValidAppRelease(incoming()) &&
+        incoming().uploadedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isExecutiveOfficer() && isValidId(releaseId);
+    }
+
+    // 6. Connection test path for Firestore health probe
     match /test/connection {
       allow get: if isSignedIn();
     }

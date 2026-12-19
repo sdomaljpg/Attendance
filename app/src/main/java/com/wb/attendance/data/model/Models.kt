@@ -25,6 +25,7 @@ data class UserProfile(
     val faceVector: String? = null,
     val monthlyLateCount: Int = 0,
     val monthlyClDeducted: Int = 0,
+    val mustChangePassword: Boolean = false,
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
 ) {
@@ -94,6 +95,11 @@ data class LivenessFeedback(
 
 enum class SecurityEventType(val label: String) {
     DEVICE_RESET("Bound Device Reset"),
+    STAFF_DELETED("Staff Member Deleted"),
+    EMPLOYEE_SELF_REGISTERED("Employee Self-Registered"),
+    EXECUTIVE_OFFICER_CREATED("Executive Officer Created"),
+    EXECUTIVE_OFFICER_REVOKED("Executive Officer Revoked"),
+    APK_RELEASE_PUBLISHED("Mobile App APK Published"),
     UNAUTHORIZED_DEVICE("Unauthorized Device"),
     MOCK_GPS_BLOCK("Mock GPS Blocked"),
     AUTO_TIME_DISABLED("Auto Time Disabled"),

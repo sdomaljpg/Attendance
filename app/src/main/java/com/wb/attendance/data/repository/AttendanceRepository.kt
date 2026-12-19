@@ -3,6 +3,7 @@ package com.wb.attendance.data.repository
 import android.content.Context
 import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -93,6 +94,46 @@ class AttendanceRepository(
         auth.signOut()
     }
 
+    suspend fun sendPasswordResetEmail(email: String): Result<Unit> {
+        return try {
+            auth.sendPasswordResetEmail(email.trim()).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Allows a signed-in employee to replace their registration default password
+     * from their own phone and clears mustChangePassword in Firestore.
+     */
+    suspend fun changeEmployeePassword(currentPassword: String, newPassword: String): Result<Unit> {
+        return try {
+            val user = auth.currentUser
+                ?: return Result.failure(IllegalStateException("No signed-in user session."))
+            val email = user.email
+                ?: return Result.failure(IllegalStateException("Account email unavailable."))
+
+            val credential = EmailAuthProvider.getCredential(email, currentPassword)
+            user.reauthenticate(credential).await()
+            user.updatePassword(newPassword).await()
+
+            try {
+                db.collection("users").document(user.uid).update(
+                    mapOf(
+                        "mustChangePassword" to false,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } catch (_: Exception) {
+                // Auth password updated even if Firestore flag update failed
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     /**
      * Re-verifies device binding before every Check-In / Check-Out attempt.
      */
@@ -154,6 +195,7 @@ class AttendanceRepository(
         email: String,
         initialPassword: String,
         faceVector: String,
+        mustChangePassword: Boolean = true,
         role: UserRole = UserRole.EMPLOYEE
     ): String {
         val primaryApp = FirebaseApp.getInstance()
@@ -179,11 +221,96 @@ class AttendanceRepository(
             "faceVector" to faceVector.ifBlank { null },
             "monthlyLateCount" to 0,
             "monthlyClDeducted" to 0,
+            "mustChangePassword" to mustChangePassword,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         )
         db.collection("users").document(newUid).set(profileMap).await()
         return newUid
+    }
+
+    /**
+     * Allows an employee to self-register directly from the Android login screen.
+     * Creates their Firebase Auth account, writes /users/{uid} with role='employee',
+     * binds their current phone immediately, and logs an audit event.
+     */
+    suspend fun selfRegisterEmployee(
+        fullName: String,
+        employeeCode: String,
+        department: String,
+        designation: String,
+        email: String,
+        password: String,
+        faceVector: String
+    ): Result<UserProfile> {
+        return try {
+            val cleanEmail = email.trim()
+            val created = auth.createUserWithEmailAndPassword(cleanEmail, password).await()
+            val newUid = created.user?.uid
+                ?: return Result.failure(IllegalStateException("Failed to create employee account."))
+
+            val currentDeviceId = deviceBindingManager.getDeviceFingerprint()
+            val currentModel = deviceBindingManager.getDeviceModel()
+            val enrolledAtIst = ZonedDateTime.now(WbOfficeTimingEngine.IST_ZONE)
+                .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss 'IST'"))
+
+            val profileMap = hashMapOf<String, Any?>(
+                "uid" to newUid,
+                "email" to cleanEmail,
+                "fullName" to fullName.trim(),
+                "employeeCode" to employeeCode.trim().uppercase(),
+                "department" to department.trim().ifBlank { "General Administration" },
+                "designation" to designation.trim().ifBlank { "Assistant" },
+                "role" to UserRole.EMPLOYEE.value,
+                "boundDeviceId" to currentDeviceId,
+                "deviceModel" to currentModel,
+                "faceVector" to faceVector.ifBlank { null },
+                "faceEnrolledAtIst" to if (faceVector.isNotBlank()) enrolledAtIst else null,
+                "monthlyLateCount" to 0,
+                "monthlyClDeducted" to 0,
+                "mustChangePassword" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+
+            try {
+                db.collection("users").document(newUid).set(profileMap).await()
+            } catch (writeErr: Exception) {
+                try {
+                    created.user?.delete()?.await()
+                } catch (_: Exception) {
+                    auth.signOut()
+                }
+                return Result.failure(writeErr)
+            }
+
+            val savedProfile = UserProfile(
+                uid = newUid,
+                email = cleanEmail,
+                fullName = fullName.trim(),
+                employeeCode = employeeCode.trim().uppercase(),
+                department = department.trim().ifBlank { "General Administration" },
+                designation = designation.trim().ifBlank { "Assistant" },
+                role = UserRole.EMPLOYEE.value,
+                boundDeviceId = currentDeviceId,
+                deviceModel = currentModel,
+                faceVector = faceVector.ifBlank { null },
+                monthlyLateCount = 0,
+                monthlyClDeducted = 0,
+                mustChangePassword = false
+            )
+
+            logSecurityEvent(
+                eventType = SecurityEventType.EMPLOYEE_SELF_REGISTERED,
+                severity = SecuritySeverity.ADMIN,
+                targetProfile = savedProfile,
+                details = "Employee self-registered on $currentModel with live face enrollment."
+            )
+
+            Result.success(savedProfile)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     suspend fun enrollEmployeeFaceVector(uid: String, vectorCsv: String) {
@@ -208,6 +335,16 @@ class AttendanceRepository(
             severity = SecuritySeverity.ADMIN,
             targetProfile = targetEmployee,
             details = "Executive Officer cleared bound device (${targetEmployee.deviceModel ?: "Unknown"})"
+        )
+    }
+
+    suspend fun deleteEmployee(targetEmployee: UserProfile) {
+        db.collection("users").document(targetEmployee.uid).delete().await()
+        logSecurityEvent(
+            eventType = SecurityEventType.STAFF_DELETED,
+            severity = SecuritySeverity.ADMIN,
+            targetProfile = targetEmployee,
+            details = "Executive Officer deleted staff profile ${targetEmployee.fullName} (${targetEmployee.employeeCode})"
         )
     }
 
