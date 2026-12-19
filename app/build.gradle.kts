@@ -73,7 +73,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
-
+    implementation("com.google.guava:guava:33.2.1-android")
     // EncryptedSharedPreferences for tamper-resistant installation UUID
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
