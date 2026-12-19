@@ -12,26 +12,44 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -39,9 +57,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.res.painterResource
-import com.wb.attendance.R
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -50,21 +67,35 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.wb.attendance.R
 import com.wb.attendance.data.model.AttendanceRecord
 import com.wb.attendance.data.model.OfficeSettings
 import com.wb.attendance.data.model.UserProfile
 import com.wb.attendance.data.repository.AttendanceRepository
 import com.wb.attendance.domain.WbOfficeTimingEngine
 import com.wb.attendance.export.CsvExporter
+import com.wb.attendance.export.PdfReportExporter
 import com.wb.attendance.ui.components.MunicipalityWatermarkBackground
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+
+private enum class ExecutiveTab {
+    MONITOR,
+    EMPLOYEES,
+    TRENDS,
+    AUDIT
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,45 +106,28 @@ fun ExecutiveDashboardScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
     val todayIst = remember {
         LocalDate.now(WbOfficeTimingEngine.IST_ZONE).format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
     }
     val currentMonthIst = remember { todayIst.substring(0, 7) }
 
+    var activeTab by remember { mutableStateOf(ExecutiveTab.MONITOR) }
     var employees by remember { mutableStateOf<List<UserProfile>>(emptyList()) }
     var todayRecords by remember { mutableStateOf<List<AttendanceRecord>>(emptyList()) }
     var officeSettings by remember { mutableStateOf(OfficeSettings()) }
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("ALL") }
+    var directoryFilter by remember { mutableStateOf("ALL") } // "ALL" or "ENROLLED"
+    var directorySearch by remember { mutableStateOf("") }
     var bannerMessage by remember { mutableStateOf<String?>(null) }
 
     var showRegisterDialog by remember { mutableStateOf(false) }
     var pendingRegistrationDraft by remember { mutableStateOf<EmployeeRegistrationDraft?>(null) }
     var showOfficeDialog by remember { mutableStateOf(false) }
-    var showMonthlyReport by remember { mutableStateOf(false) }
-    var showAuditLog by remember { mutableStateOf(false) }
     var enrollTargetEmployee by remember { mutableStateOf<UserProfile?>(null) }
     var deleteTargetEmployee by remember { mutableStateOf<UserProfile?>(null) }
-
-    if (showAuditLog) {
-        SecurityAuditLogScreen(
-            repository = repository,
-            onBack = { showAuditLog = false }
-        )
-        return
-    }
-
-    if (showMonthlyReport) {
-        MonthlyTrendReportScreen(
-            monthPrefix = currentMonthIst,
-            officeSettings = officeSettings,
-            employees = employees,
-            repository = repository,
-            onBack = { showMonthlyReport = false }
-        )
-        return
-    }
 
     LaunchedEffect(Unit) {
         try {
@@ -139,9 +153,17 @@ fun ExecutiveDashboardScreen(
         }
     }
 
+    fun closeDrawerAndRun(action: () -> Unit) {
+        scope.launch {
+            drawerState.close()
+            action()
+        }
+    }
+
     val recordByUid = remember(todayRecords) { todayRecords.associateBy { it.uid } }
 
     val totalStaff = employees.size
+    val enrolledStaff = remember(employees) { employees.filter { it.isFaceEnrolled } }
     val onTimeCount = todayRecords.count { it.checkInStatus == WbOfficeTimingEngine.STATUS_ON_TIME }
     val lateCount = todayRecords.count { it.checkInStatus == WbOfficeTimingEngine.STATUS_LATE }
     val earlyCount = todayRecords.count { it.earlyDeparture }
@@ -164,215 +186,591 @@ fun ExecutiveDashboardScreen(
         matchesSearch && matchesFilter
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    actionIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                ),
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+    val directoryBaseList = if (directoryFilter == "ENROLLED") enrolledStaff else employees
+    val directoryEmployees = directoryBaseList.filter { emp ->
+        directorySearch.isBlank() ||
+            emp.fullName.contains(directorySearch, ignoreCase = true) ||
+            emp.employeeCode.contains(directorySearch, ignoreCase = true) ||
+            emp.department.contains(directorySearch, ignoreCase = true) ||
+            emp.email.contains(directorySearch, ignoreCase = true)
+    }
+
+    // Full-screen sub-screens navigated via menu bar or bottom navigation bar
+    if (activeTab == ExecutiveTab.AUDIT) {
+        SecurityAuditLogScreen(
+            repository = repository,
+            onBack = { activeTab = ExecutiveTab.MONITOR }
+        )
+        return
+    }
+
+    if (activeTab == ExecutiveTab.TRENDS) {
+        MonthlyTrendReportScreen(
+            monthPrefix = currentMonthIst,
+            officeSettings = officeSettings,
+            employees = employees,
+            repository = repository,
+            onBack = { activeTab = ExecutiveTab.MONITOR }
+        )
+        return
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 12.dp)
+                ) {
+                    // Drawer Header with Mal Municipality Crest & Executive Officer Profile
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_mal_municipality_logo),
                             contentDescription = "Mal Municipality Crest",
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(48.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Executive Officer Console")
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = executive.fullName.ifBlank { "Executive Officer" },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = executive.designation.ifBlank { "Executive Officer" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = executive.email,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
-                },
-                actions = {
-                    IconButton(onClick = { showAuditLog = true }) {
-                        Icon(Icons.Default.Security, contentDescription = "Security Audit Log")
-                    }
-                    IconButton(onClick = { showMonthlyReport = true }) {
-                        Icon(Icons.Default.BarChart, contentDescription = "Monthly Trend Report")
-                    }
-                    IconButton(onClick = { showOfficeDialog = true }) {
-                        Icon(Icons.Default.LocationOn, contentDescription = "Office Geofence")
-                    }
-                    IconButton(onClick = { showRegisterDialog = true }) {
-                        Icon(Icons.Default.PersonAdd, contentDescription = "Register Employee")
-                    }
-                    IconButton(onClick = {
-                        CsvExporter.exportAttendanceCsv(
-                            context = context,
-                            title = "Daily_${todayIst}",
-                            employees = employees,
-                            records = todayRecords
-                        )
-                    }) {
-                        Icon(Icons.Default.Download, contentDescription = "Export Daily CSV")
-                    }
-                    IconButton(onClick = {
-                        repository.signOut()
-                        onSignedOut()
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Sign Out")
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        MunicipalityWatermarkBackground(modifier = Modifier.padding(padding)) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                Text(
-                    text = "Date (IST): $todayIst · Geofence: ${officeSettings.radiusMetres.toInt()}m @ ${officeSettings.latitude}, ${officeSettings.longitude}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
 
-            item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SummaryStatCard("Total Staff", totalStaff.toString(), Modifier.weight(1f))
-                    SummaryStatCard("On-Time", onTimeCount.toString(), Modifier.weight(1f))
-                    SummaryStatCard("Late", lateCount.toString(), Modifier.weight(1f))
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SummaryStatCard("Absent", absentCount.toString(), Modifier.weight(1f))
-                    SummaryStatCard("Early Dep.", earlyCount.toString(), Modifier.weight(1f))
-                    OutlinedButton(
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.Dashboard, contentDescription = null) },
+                        label = { Text("Executive Monitor") },
+                        selected = activeTab == ExecutiveTab.MONITOR,
+                        onClick = { closeDrawerAndRun { activeTab = ExecutiveTab.MONITOR } },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.Groups, contentDescription = null) },
+                        label = { Text("Employee List & PDF (${employees.size})") },
+                        selected = activeTab == ExecutiveTab.EMPLOYEES,
+                        onClick = { closeDrawerAndRun { activeTab = ExecutiveTab.EMPLOYEES } },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.BarChart, contentDescription = null) },
+                        label = { Text("Monthly Trend Report") },
+                        selected = false,
+                        onClick = { closeDrawerAndRun { activeTab = ExecutiveTab.TRENDS } },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.Security, contentDescription = null) },
+                        label = { Text("Security Audit Log") },
+                        selected = false,
+                        onClick = { closeDrawerAndRun { activeTab = ExecutiveTab.AUDIT } },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                    Text(
+                        text = "Administration",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
+                    )
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
+                        label = { Text("Register New Employee") },
+                        selected = false,
+                        onClick = { closeDrawerAndRun { showRegisterDialog = true } },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.LocationOn, contentDescription = null) },
+                        label = { Text("Office GPS & Geofence") },
+                        selected = false,
+                        onClick = { closeDrawerAndRun { showOfficeDialog = true } },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                    Text(
+                        text = "Downloads & Reports",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
+                    )
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
+                        label = { Text("All Employees PDF (${employees.size})") },
+                        selected = false,
                         onClick = {
-                            scope.launch {
-                                val monthly = repository.getMonthlyAttendance(currentMonthIst)
-                                CsvExporter.exportAttendanceCsv(
+                            closeDrawerAndRun {
+                                PdfReportExporter.exportEmployeeDirectoryPdf(
                                     context = context,
-                                    title = "Monthly_${currentMonthIst}",
-                                    employees = employees,
-                                    records = monthly
+                                    title = "Mal_Municipality_All_Employees_$todayIst",
+                                    enrolledOnly = false,
+                                    office = officeSettings,
+                                    employees = employees
                                 )
                             }
                         },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Monthly CSV")
-                    }
-                }
-            }
-
-            if (bannerMessage != null) {
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Text(bannerMessage!!, modifier = Modifier.padding(12.dp))
-                    }
-                }
-            }
-
-            item {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    label = { Text("Search name, ID, or department") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("ALL", "ON_TIME", "LATE", "ABSENT", "EARLY").forEach { key ->
-                        OutlinedButton(onClick = { statusFilter = key }) {
-                            Text(key)
-                        }
-                    }
-                }
-            }
-
-            items(filteredEmployees, key = { it.uid }) { emp ->
-                val rec = recordByUid[emp.uid]
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column {
-                                Text(emp.fullName, fontWeight = FontWeight.Bold)
-                                Text(
-                                    "${emp.employeeCode} · ${emp.department}",
-                                    style = MaterialTheme.typography.bodySmall
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
+                        label = { Text("Enrolled Employees PDF (${enrolledStaff.size})") },
+                        selected = false,
+                        onClick = {
+                            closeDrawerAndRun {
+                                PdfReportExporter.exportEmployeeDirectoryPdf(
+                                    context = context,
+                                    title = "Mal_Municipality_Enrolled_Employees_$todayIst",
+                                    enrolledOnly = true,
+                                    office = officeSettings,
+                                    employees = enrolledStaff
                                 )
                             }
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.Download, contentDescription = null) },
+                        label = { Text("Export Daily CSV") },
+                        selected = false,
+                        onClick = {
+                            closeDrawerAndRun {
+                                CsvExporter.exportAttendanceCsv(
+                                    context = context,
+                                    title = "Daily_$todayIst",
+                                    employees = employees,
+                                    records = todayRecords
+                                )
+                            }
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.Download, contentDescription = null) },
+                        label = { Text("Export Monthly CSV") },
+                        selected = false,
+                        onClick = {
+                            closeDrawerAndRun {
+                                scope.launch {
+                                    val monthly = repository.getMonthlyAttendance(currentMonthIst)
+                                    CsvExporter.exportAttendanceCsv(
+                                        context = context,
+                                        title = "Monthly_$currentMonthIst",
+                                        employees = employees,
+                                        records = monthly
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
+                        label = { Text("Sign Out") },
+                        selected = false,
+                        onClick = {
+                            closeDrawerAndRun {
+                                repository.signOut()
+                                onSignedOut()
+                            }
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                }
+            }
+        }
+    ) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        navigationIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        actionIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                            Icon(Icons.Default.Menu, contentDescription = "Open Menu")
+                        }
+                    },
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_mal_municipality_logo),
+                                contentDescription = "Mal Municipality Crest",
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = rec?.status ?: "Not Checked In",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
+                                text = when (activeTab) {
+                                    ExecutiveTab.MONITOR -> "Executive Monitor"
+                                    ExecutiveTab.EMPLOYEES -> "Employee Directory"
+                                    else -> "Executive Console"
+                                },
+                                maxLines = 1
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { showRegisterDialog = true }) {
+                            Icon(Icons.Default.PersonAdd, contentDescription = "Register Employee")
+                        }
+                    }
+                )
+            },
+            bottomBar = {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.primaryContainer) {
+                    NavigationBarItem(
+                        selected = activeTab == ExecutiveTab.MONITOR,
+                        onClick = { activeTab = ExecutiveTab.MONITOR },
+                        icon = { Icon(Icons.Default.Dashboard, contentDescription = null) },
+                        label = { Text("Monitor") }
+                    )
+                    NavigationBarItem(
+                        selected = activeTab == ExecutiveTab.EMPLOYEES,
+                        onClick = { activeTab = ExecutiveTab.EMPLOYEES },
+                        icon = { Icon(Icons.Default.Groups, contentDescription = null) },
+                        label = { Text("Employees") }
+                    )
+                    NavigationBarItem(
+                        selected = activeTab == ExecutiveTab.TRENDS,
+                        onClick = { activeTab = ExecutiveTab.TRENDS },
+                        icon = { Icon(Icons.Default.BarChart, contentDescription = null) },
+                        label = { Text("Trends") }
+                    )
+                    NavigationBarItem(
+                        selected = activeTab == ExecutiveTab.AUDIT,
+                        onClick = { activeTab = ExecutiveTab.AUDIT },
+                        icon = { Icon(Icons.Default.Security, contentDescription = null) },
+                        label = { Text("Audit") }
+                    )
+                }
+            }
+        ) { padding ->
+            MunicipalityWatermarkBackground(modifier = Modifier.padding(padding)) {
+                if (activeTab == ExecutiveTab.EMPLOYEES) {
+                    // Dedicated Employee Directory & PDF Download Tab
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SummaryStatCard("All Staff", employees.size.toString(), Modifier.weight(1f))
+                                SummaryStatCard("Enrolled", enrolledStaff.size.toString(), Modifier.weight(1f))
+                                SummaryStatCard(
+                                    "Pending",
+                                    (employees.size - enrolledStaff.size).coerceAtLeast(0).toString(),
+                                    Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterChip(
+                                    selected = directoryFilter == "ALL",
+                                    onClick = { directoryFilter = "ALL" },
+                                    label = { Text("All Employees (${employees.size})") },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FilterChip(
+                                    selected = directoryFilter == "ENROLLED",
+                                    onClick = { directoryFilter = "ENROLLED" },
+                                    label = { Text("Enrolled Only (${enrolledStaff.size})") },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        item {
+                            Button(
+                                onClick = {
+                                    val enrolledOnly = directoryFilter == "ENROLLED"
+                                    PdfReportExporter.exportEmployeeDirectoryPdf(
+                                        context = context,
+                                        title = if (enrolledOnly) {
+                                            "Mal_Municipality_Enrolled_Employees_$todayIst"
+                                        } else {
+                                            "Mal_Municipality_All_Employees_$todayIst"
+                                        },
+                                        enrolledOnly = enrolledOnly,
+                                        office = officeSettings,
+                                        employees = directoryBaseList
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            ) {
+                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    if (directoryFilter == "ENROLLED") {
+                                        "Download Enrolled Employees PDF"
+                                    } else {
+                                        "Download All Employees PDF"
+                                    }
+                                )
+                            }
+                        }
+
+                        item {
+                            OutlinedTextField(
+                                value = directorySearch,
+                                onValueChange = { directorySearch = it },
+                                label = { Text("Search name, code, department, or email") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
 
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                        if (bannerMessage != null) {
+                            item {
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Text(bannerMessage!!, modifier = Modifier.padding(12.dp))
+                                }
+                            }
+                        }
 
-                        Text(
-                            text = "In: ${WbOfficeTimingEngine.formatTimeIst(rec?.checkInTimestamp)} (${rec?.checkInDistance?.let { String.format("%.1fm", it) } ?: "—"}) · Out: ${WbOfficeTimingEngine.formatTimeIst(rec?.checkOutTimestamp)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        if (rec?.checkInLat != null && rec.checkInLng != null) {
+                        items(directoryEmployees, key = { it.uid }) { emp ->
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(14.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(emp.fullName, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                "${emp.employeeCode} · ${emp.designation} · ${emp.department}",
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                            Text(
+                                                emp.email,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontFamily = FontFamily.Monospace
+                                            )
+                                        }
+                                        Text(
+                                            text = if (emp.isFaceEnrolled) "Enrolled" else "Pending",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (emp.isFaceEnrolled) {
+                                                androidx.compose.ui.graphics.Color(0xFF15803D)
+                                            } else {
+                                                MaterialTheme.colorScheme.primary
+                                            }
+                                        )
+                                    }
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                                    Text(
+                                        text = "Phone: ${emp.deviceModel ?: "Unbound"} · Late: ${emp.monthlyLateCount} · CL Ded.: ${emp.monthlyClDeducted}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Executive Monitor Tab
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item {
                             Text(
-                                text = "GPS Stamp: In ${String.format("%.6f, %.6f", rec.checkInLat, rec.checkInLng)}" +
-                                    if (rec.checkOutLat != null && rec.checkOutLng != null) {
-                                        " · Out ${String.format("%.6f, %.6f", rec.checkOutLat, rec.checkOutLng)}"
-                                    } else {
-                                        ""
-                                    },
+                                text = "Date (IST): $todayIst · Geofence: ${officeSettings.radiusMetres.toInt()}m @ ${officeSettings.latitude}, ${officeSettings.longitude}",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = FontFamily.Monospace
                             )
                         }
-                        Text(
-                            text = "Bound Phone: ${emp.deviceModel ?: "Unbound"} · Face: ${if (emp.isFaceEnrolled) "Live Photo Enrolled" else "Pending"} · Monthly Late: ${emp.monthlyLateCount} · CL Deducted: ${emp.monthlyClDeducted}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
 
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { enrollTargetEmployee = emp },
-                                modifier = Modifier.weight(1f)
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(if (emp.isFaceEnrolled) "Re-Enroll Face" else "Enroll Face")
+                                SummaryStatCard("Total Staff", totalStaff.toString(), Modifier.weight(1f))
+                                SummaryStatCard("On-Time", onTimeCount.toString(), Modifier.weight(1f))
+                                SummaryStatCard("Late", lateCount.toString(), Modifier.weight(1f))
                             }
-                            Button(
-                                onClick = {
-                                    scope.launch {
-                                        repository.resetBoundDevice(emp)
-                                        bannerMessage = "Reset bound device for ${emp.fullName}"
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SummaryStatCard("Absent", absentCount.toString(), Modifier.weight(1f))
+                                SummaryStatCard("Early Dep.", earlyCount.toString(), Modifier.weight(1f))
+                                OutlinedButton(
+                                    onClick = { activeTab = ExecutiveTab.EMPLOYEES },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("PDF Lists")
+                                }
+                            }
+                        }
+
+                        if (bannerMessage != null) {
+                            item {
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Text(bannerMessage!!, modifier = Modifier.padding(12.dp))
+                                }
+                            }
+                        }
+
+                        item {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                label = { Text("Search name, ID, or department") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(listOf("ALL", "ON_TIME", "LATE", "ABSENT", "EARLY")) { key ->
+                                    FilterChip(
+                                        selected = statusFilter == key,
+                                        onClick = { statusFilter = key },
+                                        label = { Text(key.replace('_', ' ')) }
+                                    )
+                                }
+                            }
+                        }
+
+                        items(filteredEmployees, key = { it.uid }) { emp ->
+                            val rec = recordByUid[emp.uid]
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(14.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column {
+                                            Text(emp.fullName, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                "${emp.employeeCode} · ${emp.department}",
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
+                                        Text(
+                                            text = rec?.status ?: "Not Checked In",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
-                                },
-                                enabled = emp.isDeviceBound,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Reset Device")
-                            }
-                            IconButton(
-                                onClick = { deleteTargetEmployee = emp }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = "Delete Staff ${emp.fullName}",
-                                    tint = MaterialTheme.colorScheme.error
-                                )
+
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                                    Text(
+                                        text = "In: ${WbOfficeTimingEngine.formatTimeIst(rec?.checkInTimestamp)} (${rec?.checkInDistance?.let { String.format("%.1fm", it) } ?: "—"}) · Out: ${WbOfficeTimingEngine.formatTimeIst(rec?.checkOutTimestamp)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                    if (rec?.checkInLat != null && rec.checkInLng != null) {
+                                        Text(
+                                            text = "GPS Stamp: In ${String.format("%.6f, %.6f", rec.checkInLat, rec.checkInLng)}" +
+                                                if (rec.checkOutLat != null && rec.checkOutLng != null) {
+                                                    " · Out ${String.format("%.6f, %.6f", rec.checkOutLat, rec.checkOutLng)}"
+                                                } else {
+                                                    ""
+                                                },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                    Text(
+                                        text = "Bound Phone: ${emp.deviceModel ?: "Unbound"} · Face: ${if (emp.isFaceEnrolled) "Live Photo Enrolled" else "Pending"} · Monthly Late: ${emp.monthlyLateCount} · CL Deducted: ${emp.monthlyClDeducted}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+
+                                    Spacer(modifier = Modifier.height(10.dp))
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = { enrollTargetEmployee = emp },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(if (emp.isFaceEnrolled) "Re-Enroll Face" else "Enroll Face")
+                                        }
+                                        Button(
+                                            onClick = {
+                                                scope.launch {
+                                                    repository.resetBoundDevice(emp)
+                                                    bannerMessage = "Reset bound device for ${emp.fullName}"
+                                                }
+                                            },
+                                            enabled = emp.isDeviceBound,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Reset Device")
+                                        }
+                                        IconButton(
+                                            onClick = { deleteTargetEmployee = emp }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = "Delete Staff ${emp.fullName}",
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
-        }
         }
     }
 
     if (enrollTargetEmployee != null) {
         val target = enrollTargetEmployee!!
-        ModalBottomSheet(onDismissRequest = { enrollTargetEmployee = null }) {
+        val faceSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { enrollTargetEmployee = null },
+            sheetState = faceSheetState
+        ) {
             FaceVerificationSheet(
                 title = "Enroll Face: ${target.fullName}",
                 enrolledVectorCsv = null,
@@ -401,7 +799,11 @@ fun ExecutiveDashboardScreen(
 
     if (pendingRegistrationDraft != null) {
         val draft = pendingRegistrationDraft!!
-        ModalBottomSheet(onDismissRequest = { pendingRegistrationDraft = null }) {
+        val faceSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { pendingRegistrationDraft = null },
+            sheetState = faceSheetState
+        ) {
             FaceVerificationSheet(
                 title = "Live Registration Photo: ${draft.fullName}",
                 enrolledVectorCsv = null,
@@ -487,7 +889,10 @@ fun ExecutiveDashboardScreen(
 
 @Composable
 private fun SummaryStatCard(label: String, value: String, modifier: Modifier = Modifier) {
-    Card(modifier = modifier) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(label, style = MaterialTheme.typography.labelSmall)
             Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -516,6 +921,7 @@ private fun RegisterEmployeeDialog(
     var desig by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("Mal@1234") }
+    var showPassword by remember { mutableStateOf(false) }
     var requireChange by remember { mutableStateOf(true) }
 
     val canProceed = name.isNotBlank() && code.isNotBlank() && email.isNotBlank() && password.length >= 6
@@ -524,17 +930,35 @@ private fun RegisterEmployeeDialog(
         onDismissRequest = onDismiss,
         title = { Text("Register Employee (Live Photo Required)") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     text = "Step 1 of 2: Enter official details and a default password (staff can change it on their phone after login).",
                     style = MaterialTheme.typography.bodySmall
                 )
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") })
-                OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Employee Code") })
-                OutlinedTextField(value = dept, onValueChange = { dept = it }, label = { Text("Department") })
-                OutlinedTextField(value = desig, onValueChange = { desig = it }, label = { Text("Designation") })
-                OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Official Email") })
-                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Default Password (min 6 chars)") })
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, singleLine = true)
+                OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Employee Code") }, singleLine = true)
+                OutlinedTextField(value = dept, onValueChange = { dept = it }, label = { Text("Department") }, singleLine = true)
+                OutlinedTextField(value = desig, onValueChange = { desig = it }, label = { Text("Designation") }, singleLine = true)
+                OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Official Email") }, singleLine = true)
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Default Password (min 6 chars)") },
+                    singleLine = true,
+                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showPassword = !showPassword }) {
+                            Icon(
+                                imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (showPassword) "Hide password" else "Show password"
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = requireChange, onCheckedChange = { requireChange = it })
                     Text(

@@ -13,11 +13,19 @@ import com.wb.attendance.data.model.LivenessFeedback
 import com.wb.attendance.data.model.LivenessStep
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
  * 100% On-Device ML Kit Face Liveness & Landmark Geometry Verifier.
  * Zero paid APIs, zero Firebase Storage images — stores only a compact CSV float vector in Firestore.
+ *
+ * Enrollment mode uses a streamlined guided flow:
+ *   1. Center face inside oval guide
+ *   2. Slow natural eye blink (forgiving thresholds tuned for real phones/glasses)
+ *      — OR instant manual still-photo capture once face is detected.
+ *
+ * Verification mode (daily punch) keeps blink + gentle head-turn anti-spoofing.
  */
 class OnDeviceFaceVerifier(
     private val enrolledVectorCsv: String?,
@@ -25,10 +33,10 @@ class OnDeviceFaceVerifier(
 ) {
     private val detector = FaceDetection.getClient(
         FaceDetectorOptions.Builder()
-            .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
+            .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
             .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
             .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
-            .setMinFaceSize(0.28f)
+            .setMinFaceSize(0.18f)
             .enableTracking()
             .build()
     )
@@ -37,9 +45,18 @@ class OnDeviceFaceVerifier(
     private var sawEyesClosed = false
     private var sawBlinkCompleted = false
     private var sawHeadTurned = false
+    private var lastValidVectorCsv: String? = null
+    private var lastCenteredTimestampMs: Long = 0L
+    private var isClosed = false
 
     companion object {
         const val MATCH_THRESHOLD = 0.965
+
+        // Real-world blink thresholds tuned for mobile front cameras, dim lighting & eyeglasses
+        private const val EYE_CLOSED_BOTH_THRESHOLD = 0.42f
+        private const val EYE_CLOSED_SINGLE_THRESHOLD = 0.30f
+        private const val EYE_CLOSED_AVG_THRESHOLD = 0.45f
+        private const val EYE_REOPEN_THRESHOLD = 0.55f
     }
 
     fun reset() {
@@ -47,13 +64,26 @@ class OnDeviceFaceVerifier(
         sawEyesClosed = false
         sawBlinkCompleted = false
         sawHeadTurned = false
+        lastValidVectorCsv = null
+        lastCenteredTimestampMs = 0L
     }
+
+    /**
+     * Returns the most recently extracted valid 12-dimension facial landmark vector
+     * for manual still-photo registration capture.
+     */
+    fun getLatestCapturedVector(): String? = lastValidVectorCsv
 
     @OptIn(ExperimentalGetImage::class)
     fun processFrame(
         imageProxy: ImageProxy,
         onResult: (LivenessFeedback) -> Unit
     ) {
+        if (isClosed) {
+            imageProxy.close()
+            return
+        }
+
         val mediaImage = imageProxy.image
         if (mediaImage == null) {
             imageProxy.close()
@@ -63,11 +93,14 @@ class OnDeviceFaceVerifier(
         val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
         detector.process(inputImage)
             .addOnSuccessListener { faces ->
+                if (isClosed) return@addOnSuccessListener
                 if (faces.isEmpty()) {
                     onResult(
                         LivenessFeedback(
                             step = currentStep,
-                            message = "Position your face inside the front camera frame"
+                            message = "Center your face inside the oval guide with good lighting",
+                            faceDetected = false,
+                            canManualCapture = enrollmentMode && lastValidVectorCsv != null
                         )
                     )
                     return@addOnSuccessListener
@@ -76,7 +109,9 @@ class OnDeviceFaceVerifier(
                     onResult(
                         LivenessFeedback(
                             step = currentStep,
-                            message = "Only one face should be visible in the frame"
+                            message = "Only one face should be visible in the camera frame",
+                            faceDetected = false,
+                            canManualCapture = false
                         )
                     )
                     return@addOnSuccessListener
@@ -86,10 +121,13 @@ class OnDeviceFaceVerifier(
                 onResult(evaluateFace(face))
             }
             .addOnFailureListener { e ->
+                if (isClosed) return@addOnFailureListener
                 onResult(
                     LivenessFeedback(
                         step = currentStep,
-                        message = "Face detector error: ${e.localizedMessage ?: "Retry"}"
+                        message = "Camera scan issue: ${e.localizedMessage ?: "Hold steady and retry"}",
+                        faceDetected = false,
+                        canManualCapture = enrollmentMode && lastValidVectorCsv != null
                     )
                 )
             }
@@ -104,49 +142,145 @@ class OnDeviceFaceVerifier(
         val leftEyeOpen = face.leftEyeOpenProbability
         val rightEyeOpen = face.rightEyeOpenProbability
 
+        // Always cache the best available facial vector when the user looks reasonably straight
+        val extracted = extractGeometryVector(face)
+        if (extracted != null && abs(yaw) < 22f && abs(roll) < 22f) {
+            lastValidVectorCsv = serializeVector(extracted)
+            lastCenteredTimestampMs = System.currentTimeMillis()
+        }
+
+        val canManual = enrollmentMode && lastValidVectorCsv != null
+
         when (currentStep) {
             LivenessStep.CENTER_FACE -> {
-                if (abs(yaw) < 10f && abs(roll) < 10f && extractGeometryVector(face) != null) {
+                if (abs(yaw) < 18f && abs(roll) < 18f && lastValidVectorCsv != null) {
                     currentStep = LivenessStep.BLINK_EYES
                     return LivenessFeedback(
                         step = LivenessStep.BLINK_EYES,
-                        message = "Liveness Check 1/2: Please blink both eyes naturally"
+                        message = if (enrollmentMode) {
+                            "Face aligned! Now blink both eyes slowly (or tap Capture Photo)."
+                        } else {
+                            "Liveness 1/2: Please blink both eyes slowly"
+                        },
+                        faceDetected = true,
+                        leftEyeOpenProb = leftEyeOpen,
+                        rightEyeOpenProb = rightEyeOpen,
+                        canManualCapture = canManual
                     )
                 }
+
+                val guidance = when {
+                    abs(yaw) >= 18f -> "Turn your face slightly to look straight ahead"
+                    abs(roll) >= 18f -> "Hold your phone upright so your face is level"
+                    else -> "Move closer and keep your face inside the oval guide"
+                }
+
                 return LivenessFeedback(
                     step = LivenessStep.CENTER_FACE,
-                    message = "Look straight at the front camera with good lighting"
+                    message = guidance,
+                    faceDetected = true,
+                    leftEyeOpenProb = leftEyeOpen,
+                    rightEyeOpenProb = rightEyeOpen,
+                    canManualCapture = canManual
                 )
             }
 
             LivenessStep.BLINK_EYES -> {
-                if (leftEyeOpen != null && rightEyeOpen != null) {
-                    if (leftEyeOpen < 0.25f && rightEyeOpen < 0.25f) {
+                val eyeDataAvailable = leftEyeOpen != null && rightEyeOpen != null
+                if (eyeDataAvailable) {
+                    val left = leftEyeOpen!!
+                    val right = rightEyeOpen!!
+                    val avg = (left + right) / 2f
+                    val eyesClosedNow =
+                        (left < EYE_CLOSED_BOTH_THRESHOLD && right < EYE_CLOSED_BOTH_THRESHOLD) ||
+                            (min(left, right) < EYE_CLOSED_SINGLE_THRESHOLD && avg < EYE_CLOSED_AVG_THRESHOLD)
+                    val eyesOpenNow = left > EYE_REOPEN_THRESHOLD && right > EYE_REOPEN_THRESHOLD
+
+                    if (!sawEyesClosed && eyesClosedNow) {
                         sawEyesClosed = true
-                    } else if (sawEyesClosed && leftEyeOpen > 0.70f && rightEyeOpen > 0.70f) {
+                        return LivenessFeedback(
+                            step = LivenessStep.BLINK_EYES,
+                            message = "Eyes closed detected! Now open your eyes...",
+                            faceDetected = true,
+                            leftEyeOpenProb = left,
+                            rightEyeOpenProb = right,
+                            blinkDetected = false,
+                            canManualCapture = canManual
+                        )
+                    } else if (sawEyesClosed && eyesOpenNow) {
                         sawBlinkCompleted = true
+
+                        // For employee self-registration, complete right after blink!
+                        if (enrollmentMode) {
+                            val csv = extracted?.let { serializeVector(it) } ?: lastValidVectorCsv
+                            if (csv != null) {
+                                currentStep = LivenessStep.VERIFIED
+                                return LivenessFeedback(
+                                    step = LivenessStep.VERIFIED,
+                                    message = "Blink detected! Registration photo & face data captured.",
+                                    matchScore = 1.0,
+                                    extractedVector = csv,
+                                    isMatched = true,
+                                    faceDetected = true,
+                                    leftEyeOpenProb = left,
+                                    rightEyeOpenProb = right,
+                                    blinkDetected = true,
+                                    canManualCapture = true
+                                )
+                            }
+                        }
+
+                        // Attendance check-in/out keeps gentle head turn step
                         currentStep = LivenessStep.TURN_HEAD
                         return LivenessFeedback(
                             step = LivenessStep.TURN_HEAD,
-                            message = "Liveness Check 2/2: Slightly turn head left/right, then look straight"
+                            message = "Blink verified! Liveness 2/2: Slightly turn head left or right.",
+                            faceDetected = true,
+                            leftEyeOpenProb = left,
+                            rightEyeOpenProb = right,
+                            blinkDetected = true,
+                            canManualCapture = canManual
                         )
                     }
                 }
+
+                val blinkHint = when {
+                    !eyeDataAvailable && enrollmentMode ->
+                        "Face aligned. Blink tracking unavailable in this lighting — tap 'Capture Still Photo' below."
+                    !eyeDataAvailable ->
+                        "Hold steady facing a brighter light so your eyes are clearly visible."
+                    sawEyesClosed ->
+                        "Almost done! Open your eyes wide to capture."
+                    enrollmentMode ->
+                        "Blink slowly once (close for half a second, then open), or tap Capture Still Photo."
+                    else ->
+                        "Liveness 1/2: Blink both eyes slowly (remove dark glasses if needed)."
+                }
+
                 return LivenessFeedback(
                     step = LivenessStep.BLINK_EYES,
-                    message = if (sawEyesClosed) "Now open your eyes" else "Liveness Check 1/2: Blink both eyes"
+                    message = blinkHint,
+                    faceDetected = true,
+                    leftEyeOpenProb = leftEyeOpen,
+                    rightEyeOpenProb = rightEyeOpen,
+                    blinkDetected = sawBlinkCompleted,
+                    canManualCapture = canManual
                 )
             }
 
             LivenessStep.TURN_HEAD -> {
-                if (!sawHeadTurned && abs(yaw) >= 12f) {
+                if (!sawHeadTurned && abs(yaw) >= 10f) {
                     sawHeadTurned = true
                 }
-                if (sawHeadTurned && abs(yaw) <= 8f) {
-                    val liveVector = extractGeometryVector(face)
+                if (sawHeadTurned && abs(yaw) <= 10f) {
+                    val liveVector = extracted
                         ?: return LivenessFeedback(
                             step = LivenessStep.TURN_HEAD,
-                            message = "Hold steady facing forward so landmarks lock"
+                            message = "Hold steady facing forward so landmarks lock",
+                            faceDetected = true,
+                            leftEyeOpenProb = leftEyeOpen,
+                            rightEyeOpenProb = rightEyeOpen,
+                            blinkDetected = true
                         )
 
                     val csv = serializeVector(liveVector)
@@ -157,7 +291,12 @@ class OnDeviceFaceVerifier(
                             message = "Facial landmark vector enrolled successfully",
                             matchScore = 1.0,
                             extractedVector = csv,
-                            isMatched = true
+                            isMatched = true,
+                            faceDetected = true,
+                            leftEyeOpenProb = leftEyeOpen,
+                            rightEyeOpenProb = rightEyeOpen,
+                            blinkDetected = true,
+                            canManualCapture = true
                         )
                     }
 
@@ -167,7 +306,9 @@ class OnDeviceFaceVerifier(
                             step = LivenessStep.TURN_HEAD,
                             message = "No facial vector enrolled. Contact Executive Officer.",
                             matchScore = 0.0,
-                            isMatched = false
+                            isMatched = false,
+                            faceDetected = true,
+                            blinkDetected = true
                         )
                     }
 
@@ -179,14 +320,20 @@ class OnDeviceFaceVerifier(
                             message = "Face matched (${String.format("%.1f", score * 100)}%)",
                             matchScore = score,
                             extractedVector = csv,
-                            isMatched = true
+                            isMatched = true,
+                            faceDetected = true,
+                            leftEyeOpenProb = leftEyeOpen,
+                            rightEyeOpenProb = rightEyeOpen,
+                            blinkDetected = true
                         )
                     } else {
                         LivenessFeedback(
                             step = LivenessStep.TURN_HEAD,
                             message = "Face mismatch (${String.format("%.1f", score * 100)}%). Center face and retry.",
                             matchScore = score,
-                            isMatched = false
+                            isMatched = false,
+                            faceDetected = true,
+                            blinkDetected = true
                         )
                     }
                 }
@@ -196,8 +343,12 @@ class OnDeviceFaceVerifier(
                     message = if (sawHeadTurned) {
                         "Great! Now face straight forward to verify"
                     } else {
-                        "Liveness Check 2/2: Turn head slightly left or right"
-                    }
+                        "Liveness 2/2: Turn head slightly left or right"
+                    },
+                    faceDetected = true,
+                    leftEyeOpenProb = leftEyeOpen,
+                    rightEyeOpenProb = rightEyeOpen,
+                    blinkDetected = true
                 )
             }
 
@@ -206,7 +357,12 @@ class OnDeviceFaceVerifier(
                     step = LivenessStep.VERIFIED,
                     message = "Biometric verification complete",
                     matchScore = 1.0,
-                    isMatched = true
+                    isMatched = true,
+                    faceDetected = true,
+                    leftEyeOpenProb = leftEyeOpen,
+                    rightEyeOpenProb = rightEyeOpen,
+                    blinkDetected = true,
+                    canManualCapture = true
                 )
             }
         }
@@ -214,6 +370,7 @@ class OnDeviceFaceVerifier(
 
     /**
      * Computes scale- and translation-invariant facial landmark ratios normalized by inter-ocular distance.
+     * Falls back to bounding-box symmetry ratios if cheek landmarks are briefly obscured.
      */
     fun extractGeometryVector(face: Face): DoubleArray? {
         val leftEye = face.getLandmark(FaceLandmark.LEFT_EYE)?.position ?: return null
@@ -221,12 +378,16 @@ class OnDeviceFaceVerifier(
         val nose = face.getLandmark(FaceLandmark.NOSE_BASE)?.position ?: return null
         val mouthLeft = face.getLandmark(FaceLandmark.MOUTH_LEFT)?.position ?: return null
         val mouthRight = face.getLandmark(FaceLandmark.MOUTH_RIGHT)?.position ?: return null
-        val mouthBottom = face.getLandmark(FaceLandmark.MOUTH_BOTTOM)?.position ?: return null
-        val leftCheek = face.getLandmark(FaceLandmark.LEFT_CHEEK)?.position ?: return null
-        val rightCheek = face.getLandmark(FaceLandmark.RIGHT_CHEEK)?.position ?: return null
+        val mouthBottom = face.getLandmark(FaceLandmark.MOUTH_BOTTOM)?.position ?: mouthLeft
 
         val eyeSpan = dist(leftEye, rightEye)
-        if (eyeSpan < 12f) return null
+        if (eyeSpan < 10f) return null
+
+        val bounds = face.boundingBox
+        val leftCheek = face.getLandmark(FaceLandmark.LEFT_CHEEK)?.position
+            ?: PointF(bounds.left.toFloat() + bounds.width() * 0.18f, nose.y)
+        val rightCheek = face.getLandmark(FaceLandmark.RIGHT_CHEEK)?.position
+            ?: PointF(bounds.right.toFloat() - bounds.width() * 0.18f, nose.y)
 
         val eyeMid = PointF((leftEye.x + rightEye.x) / 2f, (leftEye.y + rightEye.y) / 2f)
         val mouthMid = PointF((mouthLeft.x + mouthRight.x) / 2f, (mouthLeft.y + mouthRight.y) / 2f)
@@ -282,6 +443,7 @@ class OnDeviceFaceVerifier(
     }
 
     fun close() {
+        isClosed = true
         detector.close()
     }
 }

@@ -18,6 +18,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -33,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.wb.attendance.R
@@ -183,6 +187,7 @@ fun SelfRegistrationScreen(
                     isPassword: Boolean = false
                 ) {
                     val requester = remember { BringIntoViewRequester() }
+                    var passwordVisible by remember { mutableStateOf(false) }
                     OutlinedTextField(
                         value = value,
                         onValueChange = {
@@ -191,10 +196,30 @@ fun SelfRegistrationScreen(
                         },
                         label = { Text(label) },
                         singleLine = true,
-                        visualTransformation = if (isPassword) {
+                        visualTransformation = if (isPassword && !passwordVisible) {
                             PasswordVisualTransformation()
                         } else {
-                            androidx.compose.ui.text.input.VisualTransformation.None
+                            VisualTransformation.None
+                        },
+                        trailingIcon = if (isPassword) {
+                            {
+                                IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                    Icon(
+                                        imageVector = if (passwordVisible) {
+                                            Icons.Default.VisibilityOff
+                                        } else {
+                                            Icons.Default.Visibility
+                                        },
+                                        contentDescription = if (passwordVisible) {
+                                            "Hide password"
+                                        } else {
+                                            "Show password"
+                                        }
+                                    )
+                                }
+                            }
+                        } else {
+                            null
                         },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = keyboardType,
@@ -308,7 +333,11 @@ fun SelfRegistrationScreen(
     }
 
     if (showFaceSheet) {
-        ModalBottomSheet(onDismissRequest = { showFaceSheet = false }) {
+        val faceSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showFaceSheet = false },
+            sheetState = faceSheetState
+        ) {
             FaceVerificationSheet(
                 title = "Live Registration Photo: ${fullName.trim()}",
                 enrolledVectorCsv = null,

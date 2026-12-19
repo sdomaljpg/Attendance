@@ -245,4 +245,179 @@ object PdfReportExporter {
         }
         context.startActivity(Intent.createChooser(shareIntent, "Export Official Attendance PDF"))
     }
+
+    /**
+     * Generates a formatted A4 Employee Directory PDF for either ALL active employees
+     * or ONLY face-enrolled employees, shared via FileProvider.
+     */
+    fun exportEmployeeDirectoryPdf(
+        context: Context,
+        title: String,
+        enrolledOnly: Boolean,
+        office: OfficeSettings,
+        employees: List<UserProfile>
+    ) {
+        val pdf = PdfDocument()
+        val generatedAt = ZonedDateTime.now(WbOfficeTimingEngine.IST_ZONE)
+            .format(DateTimeFormatter.ofPattern("yyyy-MM-dd hh:mm a 'IST'"))
+
+        val headerBgPaint = Paint().apply { color = Color.rgb(194, 65, 12) } // Mal Municipality saffron
+        val borderPaint = Paint().apply {
+            color = Color.rgb(253, 186, 116)
+            strokeWidth = 1f
+            style = Paint.Style.STROKE
+        }
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 14f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(255, 247, 237)
+            textSize = 9.5f
+        }
+        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(124, 45, 18)
+            textSize = 11f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(41, 37, 36)
+            textSize = 8f
+        }
+        val boldBodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(124, 45, 18)
+            textSize = 8f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(120, 113, 108)
+            textSize = 7.5f
+        }
+
+        val listTitle = if (enrolledOnly) {
+            "ENROLLED EMPLOYEES DIRECTORY (FACE REGISTERED)"
+        } else {
+            "COMPLETE EMPLOYEE DIRECTORY REGISTER"
+        }
+
+        val sortedEmployees = employees.sortedWith(compareBy({ it.department }, { it.employeeCode }))
+
+        var pageNumber = 1
+        var page = pdf.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
+        var canvas = page.canvas
+
+        fun drawHeader(c: Canvas): Float {
+            c.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 78f, headerBgPaint)
+            c.drawText("MAL MUNICIPALITY · STAFF ATTENDANCE", MARGIN_X, 26f, titlePaint)
+            c.drawText(listTitle, MARGIN_X, 43f, subtitlePaint)
+            c.drawText(
+                "${office.officeName}  |  Total: ${sortedEmployees.size}  |  Generated: $generatedAt",
+                MARGIN_X,
+                60f,
+                subtitlePaint
+            )
+            return 98f
+        }
+
+        fun drawFooter(c: Canvas, pageNum: Int) {
+            c.drawLine(MARGIN_X, PAGE_HEIGHT - 48f, PAGE_WIDTH - MARGIN_X, PAGE_HEIGHT - 48f, borderPaint)
+            c.drawText(
+                "Certified Official Register  ·  Executive Officer Signature & Seal: ___________________________",
+                MARGIN_X,
+                PAGE_HEIGHT - 30f,
+                mutedPaint
+            )
+            c.drawText("Page $pageNum", PAGE_WIDTH - MARGIN_X - 32f, PAGE_HEIGHT - 30f, mutedPaint)
+        }
+
+        val cols = floatArrayOf(MARGIN_X, 62f, 126f, 224f, 304f, 412f, 470f)
+        fun drawTableHeader(c: Canvas, curY: Float): Float {
+            c.drawText("Sl.", cols[0], curY, boldBodyPaint)
+            c.drawText("Code", cols[1], curY, boldBodyPaint)
+            c.drawText("Employee Name", cols[2], curY, boldBodyPaint)
+            c.drawText("Department", cols[3], curY, boldBodyPaint)
+            c.drawText("Official Email", cols[4], curY, boldBodyPaint)
+            c.drawText("Face", cols[5], curY, boldBodyPaint)
+            c.drawText("Device", cols[6], curY, boldBodyPaint)
+            c.drawLine(MARGIN_X, curY + 5f, PAGE_WIDTH - MARGIN_X, curY + 5f, borderPaint)
+            return curY + 18f
+        }
+
+        var y = drawHeader(canvas)
+        val enrolledCount = sortedEmployees.count { it.isFaceEnrolled }
+        val boundCount = sortedEmployees.count { it.isDeviceBound }
+
+        canvas.drawText(
+            if (enrolledOnly) "Enrolled Staff Summary" else "Employee Directory Summary",
+            MARGIN_X,
+            y,
+            sectionPaint
+        )
+        y += 10f
+        canvas.drawRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + 32f, borderPaint)
+        canvas.drawText(
+            "Total Listed: ${sortedEmployees.size}    |    Face Enrolled: $enrolledCount    |    Phone Bound: $boundCount",
+            MARGIN_X + 10f,
+            y + 20f,
+            boldBodyPaint
+        )
+        y += 48f
+
+        y = drawTableHeader(canvas, y)
+
+        if (sortedEmployees.isEmpty()) {
+            canvas.drawText(
+                "No employees match this directory filter.",
+                MARGIN_X,
+                y,
+                mutedPaint
+            )
+        } else {
+            sortedEmployees.forEachIndexed { idx, emp ->
+                if (y > PAGE_HEIGHT - 74f) {
+                    drawFooter(canvas, pageNumber)
+                    pdf.finishPage(page)
+                    pageNumber += 1
+                    page = pdf.startPage(
+                        PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create()
+                    )
+                    canvas = page.canvas
+                    y = drawHeader(canvas)
+                    y = drawTableHeader(canvas, y)
+                }
+                canvas.drawText((idx + 1).toString(), cols[0], y, bodyPaint)
+                canvas.drawText(emp.employeeCode.take(11), cols[1], y, bodyPaint)
+                canvas.drawText(emp.fullName.take(19), cols[2], y, bodyPaint)
+                canvas.drawText(emp.department.take(15), cols[3], y, bodyPaint)
+                canvas.drawText(emp.email.take(22), cols[4], y, bodyPaint)
+                canvas.drawText(if (emp.isFaceEnrolled) "Enrolled" else "Pending", cols[5], y, bodyPaint)
+                canvas.drawText((emp.deviceModel ?: "Unbound").take(17), cols[6], y, bodyPaint)
+                y += 16f
+            }
+        }
+
+        drawFooter(canvas, pageNumber)
+        pdf.finishPage(page)
+
+        val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val pdfFile = File(exportDir, "$title.pdf")
+        FileOutputStream(pdfFile).use { out ->
+            pdf.writeTo(out)
+        }
+        pdf.close()
+
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            pdfFile
+        )
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_SUBJECT, "Mal Municipality Employee List - $title")
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(shareIntent, "Download / Share Employee List PDF"))
+    }
 }

@@ -90,7 +90,12 @@ data class LivenessFeedback(
     val message: String,
     val matchScore: Double? = null,
     val extractedVector: String? = null,
-    val isMatched: Boolean = false
+    val isMatched: Boolean = false,
+    val faceDetected: Boolean = false,
+    val leftEyeOpenProb: Float? = null,
+    val rightEyeOpenProb: Float? = null,
+    val blinkDetected: Boolean = false,
+    val canManualCapture: Boolean = false
 )
 
 enum class SecurityEventType(val label: String) {
