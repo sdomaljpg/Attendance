@@ -135,6 +135,23 @@ class AttendanceRepository(
     }
 
     /**
+     * Alias matching EmployeeDashboardScreen call site; re-authenticates and calls
+     * Firebase Auth currentUser?.updatePassword(newPassword).
+     */
+    suspend fun changeOwnPassword(
+        uid: String,
+        currentPassword: String,
+        newPassword: String
+    ): Result<Unit> {
+        val currentUser = auth.currentUser
+            ?: return Result.failure(IllegalStateException("No signed-in user session."))
+        if (currentUser.uid != uid) {
+            return Result.failure(IllegalStateException("Session user mismatch. Please sign in again."))
+        }
+        return changeEmployeePassword(currentPassword = currentPassword, newPassword = newPassword)
+    }
+
+    /**
      * Re-verifies device binding before every Check-In / Check-Out attempt.
      */
     suspend fun assertBoundDeviceForAction(uid: String): UserProfile {
