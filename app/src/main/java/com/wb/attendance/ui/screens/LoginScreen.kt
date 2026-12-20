@@ -20,7 +20,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -49,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.onFocusEvent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -77,6 +81,7 @@ fun LoginScreen(
     onAuthenticated: (UserProfile) -> Unit,
     onOpenRegister: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     val focusManager = LocalFocusManager.current
@@ -356,6 +361,34 @@ fun LoginScreen(
                 }
             ) {
                 Text("Forgot / Set Password via Email")
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            TextButton(
+                enabled = !isLoading,
+                onClick = {
+                    scope.launch {
+                        isLoading = true
+                        val latest = repository.getLatestAppReleaseUrl()
+                        isLoading = false
+                        if (latest != null) {
+                            errorMessage = "Opening latest app APK (v${latest.first})..."
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(latest.second))
+                            context.startActivity(intent)
+                        } else {
+                            errorMessage = "No APK update is published yet. Ask your Executive Officer to upload one from the desktop console."
+                        }
+                    }
+                }
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Download,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+                Text("Download Latest App (.apk)")
             }
 
             if (isKeyboardOpen) {

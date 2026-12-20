@@ -82,6 +82,7 @@ fun SelfRegistrationScreen(
     var employeeCode by remember { mutableStateOf("") }
     var department by remember { mutableStateOf("") }
     var designation by remember { mutableStateOf("") }
+    var mobileNumber by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
@@ -261,6 +262,12 @@ fun SelfRegistrationScreen(
                         label = "Designation (e.g. Assistant)"
                     )
                     ScrollAwareField(
+                        value = mobileNumber,
+                        onValueChange = { mobileNumber = it.filter { ch -> ch.isDigit() || ch == '+' || ch == '-' || ch == ' ' }.take(20) },
+                        label = "Mobile No. (10-digit)",
+                        keyboardType = KeyboardType.Phone
+                    )
+                    ScrollAwareField(
                         value = email,
                         onValueChange = { email = it },
                         label = "Official Email *",
@@ -354,14 +361,23 @@ fun SelfRegistrationScreen(
                             designation = designation.trim().ifBlank { "Assistant" },
                             email = email.trim(),
                             password = password,
-                            faceVector = vectorCsv
+                            faceVector = vectorCsv,
+                            mobileNumber = mobileNumber.trim()
                         )
                         isSubmitting = false
                         if (result.isSuccess) {
                             onRegistered(result.getOrThrow(), email.trim(), password)
                         } else {
-                            errorMessage = result.exceptionOrNull()?.localizedMessage
-                                ?: "Registration failed. Please check your details and try again."
+                            val rawMsg = result.exceptionOrNull()?.localizedMessage.orEmpty()
+                            errorMessage = if (rawMsg.contains("PERMISSION_DENIED", ignoreCase = true) ||
+                                rawMsg.contains("Missing or insufficient permissions", ignoreCase = true)
+                            ) {
+                                "Self-registration is paused while the app is locked by the Administrator (sdomaljpg@gmail.com)."
+                            } else {
+                                rawMsg.ifBlank {
+                                    "Registration failed. Please check your details and try again."
+                                }
+                            }
                         }
                     }
                 },

@@ -213,7 +213,8 @@ class AttendanceRepository(
         initialPassword: String,
         faceVector: String,
         mustChangePassword: Boolean = true,
-        role: UserRole = UserRole.EMPLOYEE
+        role: UserRole = UserRole.EMPLOYEE,
+        mobileNumber: String = ""
     ): String {
         val primaryApp = FirebaseApp.getInstance()
         val secondaryName = "EmployeeRegistrationApp"
@@ -232,6 +233,7 @@ class AttendanceRepository(
             "employeeCode" to employeeCode.trim(),
             "department" to department.trim(),
             "designation" to designation.trim(),
+            "mobileNumber" to mobileNumber.trim().take(20),
             "role" to role.value,
             "boundDeviceId" to null,
             "deviceModel" to null,
@@ -258,10 +260,12 @@ class AttendanceRepository(
         designation: String,
         email: String,
         password: String,
-        faceVector: String
+        faceVector: String,
+        mobileNumber: String = ""
     ): Result<UserProfile> {
         return try {
             val cleanEmail = email.trim()
+            val cleanMobile = mobileNumber.trim().take(20)
             val created = auth.createUserWithEmailAndPassword(cleanEmail, password).await()
             val newUid = created.user?.uid
                 ?: return Result.failure(IllegalStateException("Failed to create employee account."))
@@ -278,6 +282,7 @@ class AttendanceRepository(
                 "employeeCode" to employeeCode.trim().uppercase(),
                 "department" to department.trim().ifBlank { "General Administration" },
                 "designation" to designation.trim().ifBlank { "Assistant" },
+                "mobileNumber" to cleanMobile,
                 "role" to UserRole.EMPLOYEE.value,
                 "boundDeviceId" to currentDeviceId,
                 "deviceModel" to currentModel,
@@ -308,6 +313,7 @@ class AttendanceRepository(
                 employeeCode = employeeCode.trim().uppercase(),
                 department = department.trim().ifBlank { "General Administration" },
                 designation = designation.trim().ifBlank { "Assistant" },
+                mobileNumber = cleanMobile,
                 role = UserRole.EMPLOYEE.value,
                 boundDeviceId = currentDeviceId,
                 deviceModel = currentModel,
@@ -596,5 +602,53 @@ class AttendanceRepository(
             .get(Source.SERVER)
             .await()
         return snap.documents.mapNotNull { it.toObject(AttendanceRecord::class.java) }
+    }
+
+    /**
+     * Fetches up to 90 recent attendance records for a single employee.
+     * Sorts client-side by dateIst descending to avoid requiring a composite index.
+     */
+    suspend fun getEmployeeAttendanceHistory(uid: String): List<AttendanceRecord> {
+        val snap = db.collection("attendance")
+            .whereEqualTo("uid", uid)
+            .limit(90)
+            .get(Source.SERVER)
+            .await()
+        return snap.documents
+            .mapNotNull { it.toObject(AttendanceRecord::class.java) }
+            .sortedByDescending { it.dateIst }
+    }
+
+    /**
+     * Fetches the latest published Android APK release metadata from app_releases.
+     * Returns (versionName, downloadUrl) if available, or null if none published.
+     */
+    suspend fun getLatestAppReleaseUrl(): Pair<String, String>? {
+        return try {
+            val snap = db.collection("app_releases")
+                .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .limit(1)
+                .get(Source.SERVER)
+                .await()
+            val doc = snap.documents.firstOrNull() ?: return null
+            val version = doc.getString("versionName")?.ifBlank { "latest" } ?: "latest"
+            val url = doc.getString("downloadUrl")?.trim().orEmpty()
+            if (url.startsWith("https://")) version to url else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Checks whether the Administrator has locked app edits (settings/app_lock).
+     * Defaults to true (locked) if the document is missing or cannot be read.
+     */
+    suspend fun isAppLocked(): Boolean {
+        return try {
+            val snap = db.collection("settings").document("app_lock").get(Source.SERVER).await()
+            if (!snap.exists()) true else snap.getBoolean("isLocked") != false
+        } catch (_: Exception) {
+            true
+        }
     }
 }

@@ -19,6 +19,7 @@ data class UserProfile(
     val employeeCode: String = "",
     val department: String = "",
     val designation: String = "",
+    val mobileNumber: String = "",
     val role: String = UserRole.EMPLOYEE.value,
     val boundDeviceId: String? = null,
     val deviceModel: String? = null,

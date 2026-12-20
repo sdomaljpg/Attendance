@@ -3,6 +3,7 @@ package com.wb.attendance.ui.screens
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LocationOn
@@ -204,6 +206,19 @@ fun EmployeeDashboardScreen(
         )
     }
 
+    fun downloadLatestApk() {
+        scope.launch {
+            statusBanner = "Checking for the latest app update..."
+            val latest = repository.getLatestAppReleaseUrl()
+            if (latest != null) {
+                statusBanner = "Opening latest app APK (v${latest.first})..."
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(latest.second)))
+            } else {
+                statusBanner = "No APK update is published yet. Ask your Executive Officer to upload one."
+            }
+        }
+    }
+
     LaunchedEffect(profile.uid) {
         refreshLocationAndChecks()
     }
@@ -315,7 +330,8 @@ fun EmployeeDashboardScreen(
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Bound Phone: ${profile.deviceModel ?: "Pending"}",
+                                        text = "Bound Phone: ${profile.deviceModel ?: "Pending"}" +
+                                            if (profile.mobileNumber.isNotBlank()) " · Mob: ${profile.mobileNumber}" else "",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontFamily = FontFamily.Monospace
                                     )
@@ -532,6 +548,37 @@ fun EmployeeDashboardScreen(
                                     badgeTint = Color(0xFF4338CA),
                                     enabled = true,
                                     onClick = { showChangePasswordDialog = true },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                AppMenuTile(
+                                    title = "Download APK",
+                                    subtitle = "Latest app update",
+                                    icon = Icons.Default.Download,
+                                    badgeBg = Color(0xFFDCFCE7),
+                                    badgeTint = Color(0xFF166534),
+                                    enabled = true,
+                                    onClick = { downloadLatestApk() },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                AppMenuTile(
+                                    title = "Sign Out",
+                                    subtitle = "Exit safely",
+                                    icon = Icons.AutoMirrored.Filled.Logout,
+                                    badgeBg = Color(0xFFF5F5F4),
+                                    badgeTint = Color(0xFF57534E),
+                                    enabled = true,
+                                    onClick = {
+                                        repository.signOut()
+                                        onSignedOut()
+                                    },
                                     modifier = Modifier.weight(1f)
                                 )
                             }

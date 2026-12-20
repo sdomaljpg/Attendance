@@ -1,7 +1,12 @@
 package com.wb.attendance.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -24,6 +30,7 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PersonAdd
@@ -31,6 +38,7 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,6 +77,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -76,6 +87,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.wb.attendance.R
 import com.wb.attendance.data.model.AttendanceRecord
@@ -91,6 +103,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 private enum class ExecutiveTab {
+    HOME,
     MONITOR,
     EMPLOYEES,
     TRENDS,
@@ -112,8 +125,11 @@ fun ExecutiveDashboardScreen(
         LocalDate.now(WbOfficeTimingEngine.IST_ZONE).format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
     }
     val currentMonthIst = remember { todayIst.substring(0, 7) }
+    val currentMonthLabel = remember {
+        LocalDate.now(WbOfficeTimingEngine.IST_ZONE).format(DateTimeFormatter.ofPattern("MMM yyyy"))
+    }
 
-    var activeTab by remember { mutableStateOf(ExecutiveTab.MONITOR) }
+    var activeTab by remember { mutableStateOf(ExecutiveTab.HOME) }
     var employees by remember { mutableStateOf<List<UserProfile>>(emptyList()) }
     var todayRecords by remember { mutableStateOf<List<AttendanceRecord>>(emptyList()) }
     var officeSettings by remember { mutableStateOf(OfficeSettings()) }
@@ -128,10 +144,20 @@ fun ExecutiveDashboardScreen(
     var showOfficeDialog by remember { mutableStateOf(false) }
     var enrollTargetEmployee by remember { mutableStateOf<UserProfile?>(null) }
     var deleteTargetEmployee by remember { mutableStateOf<UserProfile?>(null) }
+    var detailTargetEmployee by remember { mutableStateOf<UserProfile?>(null) }
+    var detailRecords by remember { mutableStateOf<List<AttendanceRecord>>(emptyList()) }
+    var isLoadingDetail by remember { mutableStateOf(false) }
+    var isAppLocked by remember { mutableStateOf(true) }
+
+    val isPrimaryAdmin = remember(executive.email) {
+        executive.email.equals("sdomaljpg@gmail.com", ignoreCase = true)
+    }
+    val canEditApp = isPrimaryAdmin || !isAppLocked
 
     LaunchedEffect(Unit) {
         try {
             officeSettings = repository.getOfficeSettings()
+            isAppLocked = repository.isAppLocked()
         } catch (e: Exception) {
             bannerMessage = e.localizedMessage
         }
@@ -157,6 +183,34 @@ fun ExecutiveDashboardScreen(
         scope.launch {
             drawerState.close()
             action()
+        }
+    }
+
+    fun openStaffDetails(emp: UserProfile) {
+        detailTargetEmployee = emp
+        detailRecords = emptyList()
+        isLoadingDetail = true
+        scope.launch {
+            try {
+                detailRecords = repository.getEmployeeAttendanceHistory(emp.uid)
+            } catch (e: Exception) {
+                bannerMessage = "Unable to load history for ${emp.fullName}: ${e.localizedMessage}"
+            } finally {
+                isLoadingDetail = false
+            }
+        }
+    }
+
+    fun downloadLatestApk() {
+        scope.launch {
+            bannerMessage = "Checking for the latest app update..."
+            val latest = repository.getLatestAppReleaseUrl()
+            if (latest != null) {
+                bannerMessage = "Opening latest app APK (v${latest.first})..."
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(latest.second)))
+            } else {
+                bannerMessage = "No APK update is published yet. Upload one from the desktop console."
+            }
         }
     }
 
@@ -192,14 +246,15 @@ fun ExecutiveDashboardScreen(
             emp.fullName.contains(directorySearch, ignoreCase = true) ||
             emp.employeeCode.contains(directorySearch, ignoreCase = true) ||
             emp.department.contains(directorySearch, ignoreCase = true) ||
-            emp.email.contains(directorySearch, ignoreCase = true)
+            emp.email.contains(directorySearch, ignoreCase = true) ||
+            emp.mobileNumber.contains(directorySearch, ignoreCase = true)
     }
 
     // Full-screen sub-screens navigated via menu bar or bottom navigation bar
     if (activeTab == ExecutiveTab.AUDIT) {
         SecurityAuditLogScreen(
             repository = repository,
-            onBack = { activeTab = ExecutiveTab.MONITOR }
+            onBack = { activeTab = ExecutiveTab.HOME }
         )
         return
     }
@@ -210,7 +265,7 @@ fun ExecutiveDashboardScreen(
             officeSettings = officeSettings,
             employees = employees,
             repository = repository,
-            onBack = { activeTab = ExecutiveTab.MONITOR }
+            onBack = { activeTab = ExecutiveTab.HOME }
         )
         return
     }
@@ -260,6 +315,13 @@ fun ExecutiveDashboardScreen(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                     NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.Home, contentDescription = null) },
+                        label = { Text("Home Grid") },
+                        selected = activeTab == ExecutiveTab.HOME,
+                        onClick = { closeDrawerAndRun { activeTab = ExecutiveTab.HOME } },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                    NavigationDrawerItem(
                         icon = { Icon(Icons.Default.Dashboard, contentDescription = null) },
                         label = { Text("Executive Monitor") },
                         selected = activeTab == ExecutiveTab.MONITOR,
@@ -298,16 +360,32 @@ fun ExecutiveDashboardScreen(
                     )
                     NavigationDrawerItem(
                         icon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
-                        label = { Text("Register New Employee") },
+                        label = { Text(if (canEditApp) "Register New Employee" else "Register Employee (Locked)") },
                         selected = false,
-                        onClick = { closeDrawerAndRun { showRegisterDialog = true } },
+                        onClick = {
+                            closeDrawerAndRun {
+                                if (canEditApp) {
+                                    showRegisterDialog = true
+                                } else {
+                                    bannerMessage = "App edits are locked by the Administrator (sdomaljpg@gmail.com)."
+                                }
+                            }
+                        },
                         modifier = Modifier.padding(horizontal = 12.dp)
                     )
                     NavigationDrawerItem(
                         icon = { Icon(Icons.Default.LocationOn, contentDescription = null) },
-                        label = { Text("Office GPS & Geofence") },
+                        label = { Text(if (canEditApp) "Office GPS & Geofence" else "Office GPS (Locked)") },
                         selected = false,
-                        onClick = { closeDrawerAndRun { showOfficeDialog = true } },
+                        onClick = {
+                            closeDrawerAndRun {
+                                if (canEditApp) {
+                                    showOfficeDialog = true
+                                } else {
+                                    bannerMessage = "App edits are locked by the Administrator (sdomaljpg@gmail.com)."
+                                }
+                            }
+                        },
                         modifier = Modifier.padding(horizontal = 12.dp)
                     )
 
@@ -388,6 +466,13 @@ fun ExecutiveDashboardScreen(
                         },
                         modifier = Modifier.padding(horizontal = 12.dp)
                     )
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.Download, contentDescription = null) },
+                        label = { Text("Download Latest App (.apk)") },
+                        selected = false,
+                        onClick = { closeDrawerAndRun { downloadLatestApk() } },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
@@ -431,6 +516,7 @@ fun ExecutiveDashboardScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = when (activeTab) {
+                                    ExecutiveTab.HOME -> "Executive Home"
                                     ExecutiveTab.MONITOR -> "Executive Monitor"
                                     ExecutiveTab.EMPLOYEES -> "Employee Directory"
                                     else -> "Executive Console"
@@ -440,14 +526,22 @@ fun ExecutiveDashboardScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = { showRegisterDialog = true }) {
-                            Icon(Icons.Default.PersonAdd, contentDescription = "Register Employee")
+                        if (canEditApp) {
+                            IconButton(onClick = { showRegisterDialog = true }) {
+                                Icon(Icons.Default.PersonAdd, contentDescription = "Register Employee")
+                            }
                         }
                     }
                 )
             },
             bottomBar = {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.primaryContainer) {
+                    NavigationBarItem(
+                        selected = activeTab == ExecutiveTab.HOME,
+                        onClick = { activeTab = ExecutiveTab.HOME },
+                        icon = { Icon(Icons.Default.Home, contentDescription = null) },
+                        label = { Text("Home") }
+                    )
                     NavigationBarItem(
                         selected = activeTab == ExecutiveTab.MONITOR,
                         onClick = { activeTab = ExecutiveTab.MONITOR },
@@ -458,7 +552,7 @@ fun ExecutiveDashboardScreen(
                         selected = activeTab == ExecutiveTab.EMPLOYEES,
                         onClick = { activeTab = ExecutiveTab.EMPLOYEES },
                         icon = { Icon(Icons.Default.Groups, contentDescription = null) },
-                        label = { Text("Employees") }
+                        label = { Text("Staff") }
                     )
                     NavigationBarItem(
                         selected = activeTab == ExecutiveTab.TRENDS,
@@ -476,7 +570,219 @@ fun ExecutiveDashboardScreen(
             }
         ) { padding ->
             MunicipalityWatermarkBackground(modifier = Modifier.padding(padding)) {
-                if (activeTab == ExecutiveTab.EMPLOYEES) {
+                if (activeTab == ExecutiveTab.HOME) {
+                    // Phone App-Style 2-column Grid View matching Employee homepage
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Text(
+                                        text = executive.fullName.ifBlank { "Executive Officer" },
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Text(
+                                        text = "${executive.designation.ifBlank { "Executive Officer" }} · Mal Municipality",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Date (IST): $todayIst · Geofence: ${officeSettings.radiusMetres.toInt()}m",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+                        }
+
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ExecMiniKpiBox("Total", totalStaff.toString(), Color(0xFF7C2D12), Modifier.weight(1f))
+                                ExecMiniKpiBox("On-Time", onTimeCount.toString(), Color(0xFF15803D), Modifier.weight(1f))
+                                ExecMiniKpiBox("Late", lateCount.toString(), Color(0xFFB45309), Modifier.weight(1f))
+                                ExecMiniKpiBox("Absent", absentCount.toString(), Color(0xFFB91C1C), Modifier.weight(1f))
+                            }
+                        }
+
+                        if (!canEditApp) {
+                            item {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF3C7))
+                                ) {
+                                    Text(
+                                        text = "App edits are locked by the Administrator (sdomaljpg@gmail.com). Monitoring, staff details, PDFs, and APK download remain active.",
+                                        modifier = Modifier.padding(12.dp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF78350F)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (bannerMessage != null) {
+                            item {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFEDD5))
+                                ) {
+                                    Text(
+                                        text = bannerMessage!!,
+                                        modifier = Modifier.padding(12.dp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+
+                        item {
+                            Text(
+                                text = "Quick Menu",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                ExecMenuTile(
+                                    title = "Staff Monitor",
+                                    subtitle = "Live check-ins & GPS",
+                                    icon = Icons.Default.Dashboard,
+                                    badgeBg = Color(0xFFFFEDD5),
+                                    badgeTint = Color(0xFFC2410C),
+                                    onClick = { activeTab = ExecutiveTab.MONITOR },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ExecMenuTile(
+                                    title = "Employee List",
+                                    subtitle = "${employees.size} staff · Single PDF",
+                                    icon = Icons.Default.Groups,
+                                    badgeBg = Color(0xFFDBEAFE),
+                                    badgeTint = Color(0xFF1D4ED8),
+                                    onClick = { activeTab = ExecutiveTab.EMPLOYEES },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                ExecMenuTile(
+                                    title = "Monthly Report",
+                                    subtitle = "Trends & CL ledger",
+                                    icon = Icons.Default.BarChart,
+                                    badgeBg = Color(0xFFFEF3C7),
+                                    badgeTint = Color(0xFFB45309),
+                                    onClick = { activeTab = ExecutiveTab.TRENDS },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ExecMenuTile(
+                                    title = "Register Staff",
+                                    subtitle = if (canEditApp) "Add employee & photo" else "Locked by Admin",
+                                    icon = Icons.Default.PersonAdd,
+                                    badgeBg = if (canEditApp) Color(0xFFDCFCE7) else Color(0xFFE5E7EB),
+                                    badgeTint = if (canEditApp) Color(0xFF15803D) else Color(0xFF6B7280),
+                                    onClick = {
+                                        if (canEditApp) {
+                                            showRegisterDialog = true
+                                        } else {
+                                            bannerMessage = "App edits are locked by the Administrator (sdomaljpg@gmail.com)."
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                ExecMenuTile(
+                                    title = "All Staff PDF",
+                                    subtitle = "Directory register",
+                                    icon = Icons.Default.PictureAsPdf,
+                                    badgeBg = Color(0xFFFEE2E2),
+                                    badgeTint = Color(0xFFB91C1C),
+                                    onClick = {
+                                        PdfReportExporter.exportEmployeeDirectoryPdf(
+                                            context = context,
+                                            title = "Mal_Municipality_All_Employees_$todayIst",
+                                            enrolledOnly = false,
+                                            office = officeSettings,
+                                            employees = employees
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ExecMenuTile(
+                                    title = "Download APK",
+                                    subtitle = "Latest app update",
+                                    icon = Icons.Default.Download,
+                                    badgeBg = Color(0xFFDCFCE7),
+                                    badgeTint = Color(0xFF166534),
+                                    onClick = { downloadLatestApk() },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                ExecMenuTile(
+                                    title = "Security Audit",
+                                    subtitle = "Alerts & logs",
+                                    icon = Icons.Default.Security,
+                                    badgeBg = Color(0xFFE0E7FF),
+                                    badgeTint = Color(0xFF4338CA),
+                                    onClick = { activeTab = ExecutiveTab.AUDIT },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ExecMenuTile(
+                                    title = "Office GPS",
+                                    subtitle = if (canEditApp) "${officeSettings.radiusMetres.toInt()}m geofence" else "Locked by Admin",
+                                    icon = Icons.Default.LocationOn,
+                                    badgeBg = if (canEditApp) Color(0xFFF3E8FF) else Color(0xFFE5E7EB),
+                                    badgeTint = if (canEditApp) Color(0xFF7E22CE) else Color(0xFF6B7280),
+                                    onClick = {
+                                        if (canEditApp) {
+                                            showOfficeDialog = true
+                                        } else {
+                                            bannerMessage = "App edits are locked by the Administrator (sdomaljpg@gmail.com)."
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                } else if (activeTab == ExecutiveTab.EMPLOYEES) {
                     // Dedicated Employee Directory & PDF Download Tab
                     LazyColumn(
                         modifier = Modifier
@@ -602,9 +908,18 @@ fun ExecutiveDashboardScreen(
                                     }
                                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                                     Text(
-                                        text = "Phone: ${emp.deviceModel ?: "Unbound"} · Late: ${emp.monthlyLateCount} · CL Ded.: ${emp.monthlyClDeducted}",
+                                        text = "Mob: ${emp.mobileNumber.ifBlank { "—" }} · Phone: ${emp.deviceModel ?: "Unbound"} · Late: ${emp.monthlyLateCount} · CL Ded.: ${emp.monthlyClDeducted}",
                                         style = MaterialTheme.typography.bodySmall
                                     )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Button(
+                                        onClick = { openStaffDetails(emp) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("View Arrival / Exit & PDF")
+                                    }
                                 }
                             }
                         }
@@ -720,15 +1035,27 @@ fun ExecutiveDashboardScreen(
                                         )
                                     }
                                     Text(
-                                        text = "Bound Phone: ${emp.deviceModel ?: "Unbound"} · Face: ${if (emp.isFaceEnrolled) "Live Photo Enrolled" else "Pending"} · Monthly Late: ${emp.monthlyLateCount} · CL Deducted: ${emp.monthlyClDeducted}",
+                                        text = "Mob: ${emp.mobileNumber.ifBlank { "—" }} · Bound Phone: ${emp.deviceModel ?: "Unbound"} · Face: ${if (emp.isFaceEnrolled) "Live Photo Enrolled" else "Pending"} · Late: ${emp.monthlyLateCount} · CL: ${emp.monthlyClDeducted}",
                                         style = MaterialTheme.typography.bodySmall
                                     )
 
                                     Spacer(modifier = Modifier.height(10.dp))
 
+                                    OutlinedButton(
+                                        onClick = { openStaffDetails(emp) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("View Arrival / Exit & Download PDF")
+                                    }
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedButton(
                                             onClick = { enrollTargetEmployee = emp },
+                                            enabled = canEditApp,
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Text(if (emp.isFaceEnrolled) "Re-Enroll Face" else "Enroll Face")
@@ -740,19 +1067,21 @@ fun ExecutiveDashboardScreen(
                                                     bannerMessage = "Reset bound device for ${emp.fullName}"
                                                 }
                                             },
-                                            enabled = emp.isDeviceBound,
+                                            enabled = canEditApp && emp.isDeviceBound,
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Text("Reset Device")
                                         }
-                                        IconButton(
-                                            onClick = { deleteTargetEmployee = emp }
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Delete,
-                                                contentDescription = "Delete Staff ${emp.fullName}",
-                                                tint = MaterialTheme.colorScheme.error
-                                            )
+                                        if (canEditApp) {
+                                            IconButton(
+                                                onClick = { deleteTargetEmployee = emp }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Delete,
+                                                    contentDescription = "Delete Staff ${emp.fullName}",
+                                                    tint = MaterialTheme.colorScheme.error
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -820,7 +1149,8 @@ fun ExecutiveDashboardScreen(
                                 email = draft.email,
                                 initialPassword = draft.initialPassword,
                                 faceVector = vectorCsv,
-                                mustChangePassword = draft.mustChangePassword
+                                mustChangePassword = draft.mustChangePassword,
+                                mobileNumber = draft.mobileNumber
                             )
                             bannerMessage = "Registered ${draft.fullName} with live photo & default password"
                         } catch (e: Exception) {
@@ -867,6 +1197,29 @@ fun ExecutiveDashboardScreen(
         )
     }
 
+    if (detailTargetEmployee != null) {
+        val target = detailTargetEmployee!!
+        StaffAttendanceDetailDialog(
+            employee = target,
+            records = detailRecords,
+            isLoading = isLoadingDetail,
+            onDismiss = { detailTargetEmployee = null },
+            onDownloadPdf = {
+                val safeCode = target.employeeCode.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "EMP" }
+                PdfReportExporter.exportEmployeePersonalMonthlyPdf(
+                    context = context,
+                    title = "Staff_Attendance_${safeCode}_$todayIst",
+                    monthLabel = currentMonthLabel,
+                    office = officeSettings,
+                    employee = target,
+                    records = detailRecords,
+                    reportHeading = "INDIVIDUAL STAFF ARRIVAL & EXIT REPORT",
+                    footerLabel = "Certified Executive Officer Copy  ·  Mal Municipality, Mal, Jalpaiguri"
+                )
+            }
+        )
+    }
+
     if (showOfficeDialog) {
         OfficeSettingsDialog(
             current = officeSettings,
@@ -900,11 +1253,190 @@ private fun SummaryStatCard(label: String, value: String, modifier: Modifier = M
     }
 }
 
+@Composable
+private fun ExecMenuTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    badgeBg: Color,
+    badgeTint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier
+            .height(122.dp)
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(badgeBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = badgeTint,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExecMiniKpiBox(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = accent
+            )
+        }
+    }
+}
+
+@Composable
+private fun StaffAttendanceDetailDialog(
+    employee: UserProfile,
+    records: List<AttendanceRecord>,
+    isLoading: Boolean,
+    onDismiss: () -> Unit,
+    onDownloadPdf: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text(employee.fullName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "${employee.employeeCode} · ${employee.department}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Mobile: ${employee.mobileNumber.ifBlank { "—" }} · Email: ${employee.email}\nBound Phone: ${employee.deviceModel ?: "Unbound"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace
+                )
+                HorizontalDivider()
+                if (isLoading) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 16.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Loading arrival & exit records...", style = MaterialTheme.typography.bodySmall)
+                    }
+                } else if (records.isEmpty()) {
+                    Text(
+                        text = "No arrival/exit punches recorded yet for this employee.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                } else {
+                    records.take(31).forEach { rec ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(rec.dateIst, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                    Text(rec.status, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                }
+                                Text(
+                                    text = "Arrival: ${WbOfficeTimingEngine.formatTimeIst(rec.checkInTimestamp)} · Exit: ${WbOfficeTimingEngine.formatTimeIst(rec.checkOutTimestamp)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                                Text(
+                                    text = "Distance: ${rec.checkInDistance?.let { String.format("%.1fm", it) } ?: "—"}",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDownloadPdf, enabled = !isLoading) {
+                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Download PDF")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
+}
+
 private data class EmployeeRegistrationDraft(
     val fullName: String,
     val employeeCode: String,
     val department: String,
     val designation: String,
+    val mobileNumber: String,
     val email: String,
     val initialPassword: String,
     val mustChangePassword: Boolean
@@ -919,6 +1451,7 @@ private fun RegisterEmployeeDialog(
     var code by remember { mutableStateOf("") }
     var dept by remember { mutableStateOf("") }
     var desig by remember { mutableStateOf("") }
+    var mobile by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("Mal@1234") }
     var showPassword by remember { mutableStateOf(false) }
@@ -942,6 +1475,13 @@ private fun RegisterEmployeeDialog(
                 OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Employee Code") }, singleLine = true)
                 OutlinedTextField(value = dept, onValueChange = { dept = it }, label = { Text("Department") }, singleLine = true)
                 OutlinedTextField(value = desig, onValueChange = { desig = it }, label = { Text("Designation") }, singleLine = true)
+                OutlinedTextField(
+                    value = mobile,
+                    onValueChange = { mobile = it.filter { ch -> ch.isDigit() || ch == '+' || ch == '-' || ch == ' ' }.take(20) },
+                    label = { Text("Mobile No. (10-digit)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
+                )
                 OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Official Email") }, singleLine = true)
                 OutlinedTextField(
                     value = password,
@@ -978,6 +1518,7 @@ private fun RegisterEmployeeDialog(
                             employeeCode = code.trim().uppercase(),
                             department = dept.trim().ifBlank { "General Administration" },
                             designation = desig.trim().ifBlank { "Assistant" },
+                            mobileNumber = mobile.trim(),
                             email = email.trim(),
                             initialPassword = password,
                             mustChangePassword = requireChange

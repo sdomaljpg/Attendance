@@ -133,15 +133,16 @@ object PdfReportExporter {
         canvas.drawText("2. Officer-Wise Late Arrival & Casual Leave Ledger", MARGIN_X, y, sectionPaint)
         y += 14f
 
-        val cols = floatArrayOf(MARGIN_X, 110f, 235f, 325f, 375f, 425f, 480f)
+        val cols = floatArrayOf(MARGIN_X, 92f, 196f, 274f, 346f, 396f, 436f, 480f)
         fun drawSummaryHeader(curY: Float): Float {
             canvas.drawText("Code", cols[0], curY, boldBodyPaint)
             canvas.drawText("Officer Name", cols[1], curY, boldBodyPaint)
-            canvas.drawText("Department", cols[2], curY, boldBodyPaint)
-            canvas.drawText("On-Time", cols[3], curY, boldBodyPaint)
-            canvas.drawText("Late", cols[4], curY, boldBodyPaint)
-            canvas.drawText("Early", cols[5], curY, boldBodyPaint)
-            canvas.drawText("CL Ded.", cols[6], curY, boldBodyPaint)
+            canvas.drawText("Mobile No.", cols[2], curY, boldBodyPaint)
+            canvas.drawText("Department", cols[3], curY, boldBodyPaint)
+            canvas.drawText("On-Time", cols[4], curY, boldBodyPaint)
+            canvas.drawText("Late", cols[5], curY, boldBodyPaint)
+            canvas.drawText("Early", cols[6], curY, boldBodyPaint)
+            canvas.drawText("CL Ded.", cols[7], curY, boldBodyPaint)
             canvas.drawLine(MARGIN_X, curY + 5f, PAGE_WIDTH - MARGIN_X, curY + 5f, borderPaint)
             return curY + 18f
         }
@@ -158,13 +159,14 @@ object PdfReportExporter {
                 y = drawHeaderAndMetadata(canvas)
                 y = drawSummaryHeader(y)
             }
-            canvas.drawText(item.employee.employeeCode.take(12), cols[0], y, bodyPaint)
-            canvas.drawText(item.employee.fullName.take(22), cols[1], y, bodyPaint)
-            canvas.drawText(item.employee.department.take(16), cols[2], y, bodyPaint)
-            canvas.drawText(item.onTimeDays.toString(), cols[3], y, bodyPaint)
-            canvas.drawText(item.lateArrivals.toString(), cols[4], y, bodyPaint)
-            canvas.drawText(item.earlyDepartures.toString(), cols[5], y, bodyPaint)
-            canvas.drawText("${item.clDeducted} CL", cols[6], y, boldBodyPaint)
+            canvas.drawText(item.employee.employeeCode.take(11), cols[0], y, bodyPaint)
+            canvas.drawText(item.employee.fullName.take(20), cols[1], y, bodyPaint)
+            canvas.drawText(item.employee.mobileNumber.ifBlank { "—" }.take(14), cols[2], y, bodyPaint)
+            canvas.drawText(item.employee.department.take(13), cols[3], y, bodyPaint)
+            canvas.drawText(item.onTimeDays.toString(), cols[4], y, bodyPaint)
+            canvas.drawText(item.lateArrivals.toString(), cols[5], y, bodyPaint)
+            canvas.drawText(item.earlyDepartures.toString(), cols[6], y, bodyPaint)
+            canvas.drawText("${item.clDeducted} CL", cols[7], y, boldBodyPaint)
             y += 16f
         }
 
@@ -283,11 +285,11 @@ object PdfReportExporter {
         }
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(41, 37, 36)
-            textSize = 8f
+            textSize = 7.2f
         }
         val boldBodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(124, 45, 18)
-            textSize = 8f
+            textSize = 7.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -331,15 +333,16 @@ object PdfReportExporter {
             c.drawText("Page $pageNum", PAGE_WIDTH - MARGIN_X - 32f, PAGE_HEIGHT - 30f, mutedPaint)
         }
 
-        val cols = floatArrayOf(MARGIN_X, 62f, 126f, 224f, 304f, 412f, 470f)
+        val cols = floatArrayOf(MARGIN_X, 58f, 114f, 208f, 280f, 358f, 456f, 500f)
         fun drawTableHeader(c: Canvas, curY: Float): Float {
             c.drawText("Sl.", cols[0], curY, boldBodyPaint)
             c.drawText("Code", cols[1], curY, boldBodyPaint)
             c.drawText("Employee Name", cols[2], curY, boldBodyPaint)
-            c.drawText("Department", cols[3], curY, boldBodyPaint)
-            c.drawText("Official Email", cols[4], curY, boldBodyPaint)
-            c.drawText("Face", cols[5], curY, boldBodyPaint)
-            c.drawText("Device", cols[6], curY, boldBodyPaint)
+            c.drawText("Mobile No.", cols[3], curY, boldBodyPaint)
+            c.drawText("Department", cols[4], curY, boldBodyPaint)
+            c.drawText("Official Email", cols[5], curY, boldBodyPaint)
+            c.drawText("Face", cols[6], curY, boldBodyPaint)
+            c.drawText("Device", cols[7], curY, boldBodyPaint)
             c.drawLine(MARGIN_X, curY + 5f, PAGE_WIDTH - MARGIN_X, curY + 5f, borderPaint)
             return curY + 18f
         }
@@ -387,12 +390,13 @@ object PdfReportExporter {
                     y = drawTableHeader(canvas, y)
                 }
                 canvas.drawText((idx + 1).toString(), cols[0], y, bodyPaint)
-                canvas.drawText(emp.employeeCode.take(11), cols[1], y, bodyPaint)
-                canvas.drawText(emp.fullName.take(19), cols[2], y, bodyPaint)
-                canvas.drawText(emp.department.take(15), cols[3], y, bodyPaint)
-                canvas.drawText(emp.email.take(22), cols[4], y, bodyPaint)
-                canvas.drawText(if (emp.isFaceEnrolled) "Enrolled" else "Pending", cols[5], y, bodyPaint)
-                canvas.drawText((emp.deviceModel ?: "Unbound").take(17), cols[6], y, bodyPaint)
+                canvas.drawText(emp.employeeCode.take(10), cols[1], y, bodyPaint)
+                canvas.drawText(emp.fullName.take(18), cols[2], y, bodyPaint)
+                canvas.drawText(emp.mobileNumber.ifBlank { "—" }.take(14), cols[3], y, bodyPaint)
+                canvas.drawText(emp.department.take(14), cols[4], y, bodyPaint)
+                canvas.drawText(emp.email.take(20), cols[5], y, bodyPaint)
+                canvas.drawText(if (emp.isFaceEnrolled) "Enrolled" else "Pending", cols[6], y, bodyPaint)
+                canvas.drawText((emp.deviceModel ?: "Unbound").take(13), cols[7], y, bodyPaint)
                 y += 16f
             }
         }
@@ -431,7 +435,9 @@ object PdfReportExporter {
         monthLabel: String,
         office: OfficeSettings,
         employee: UserProfile,
-        records: List<AttendanceRecord>
+        records: List<AttendanceRecord>,
+        reportHeading: String = "PERSONAL MONTHLY ATTENDANCE REPORT",
+        footerLabel: String = "Employee Self-Service Attendance Copy  ·  Mal Municipality, Mal, Jalpaiguri"
     ) {
         val pdf = PdfDocument()
         val generatedAt = ZonedDateTime.now(WbOfficeTimingEngine.IST_ZONE)
@@ -484,7 +490,7 @@ object PdfReportExporter {
         fun drawHeader(c: Canvas): Float {
             c.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 78f, headerBgPaint)
             c.drawText("MAL MUNICIPALITY · STAFF ATTENDANCE", MARGIN_X, 26f, titlePaint)
-            c.drawText("PERSONAL MONTHLY ATTENDANCE REPORT ($monthLabel)", MARGIN_X, 43f, subtitlePaint)
+            c.drawText("$reportHeading ($monthLabel)", MARGIN_X, 43f, subtitlePaint)
             c.drawText("${office.officeName}  |  Generated: $generatedAt", MARGIN_X, 60f, subtitlePaint)
             return 98f
         }
@@ -492,7 +498,7 @@ object PdfReportExporter {
         fun drawFooter(c: Canvas, pageNum: Int) {
             c.drawLine(MARGIN_X, PAGE_HEIGHT - 48f, PAGE_WIDTH - MARGIN_X, PAGE_HEIGHT - 48f, borderPaint)
             c.drawText(
-                "Employee Self-Service Attendance Copy  ·  Mal Municipality, Mal, Jalpaiguri",
+                footerLabel,
                 MARGIN_X,
                 PAGE_HEIGHT - 30f,
                 mutedPaint
@@ -505,16 +511,27 @@ object PdfReportExporter {
         // Employee Info Box
         canvas.drawText("Employee Details", MARGIN_X, y, sectionPaint)
         y += 8f
-        canvas.drawRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + 48f, boxBgPaint)
-        canvas.drawRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + 48f, borderPaint)
-        canvas.drawText("Name: ${employee.fullName}    |    Code: ${employee.employeeCode}", MARGIN_X + 10f, y + 18f, boldBodyPaint)
+        canvas.drawRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + 62f, boxBgPaint)
+        canvas.drawRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + 62f, borderPaint)
         canvas.drawText(
-            "Dept: ${employee.department}    |    Designation: ${employee.designation}    |    Phone: ${employee.deviceModel ?: "Pending"}",
+            "Name: ${employee.fullName}    |    Code: ${employee.employeeCode}    |    Mobile: ${employee.mobileNumber.ifBlank { "—" }}",
+            MARGIN_X + 10f,
+            y + 18f,
+            boldBodyPaint
+        )
+        canvas.drawText(
+            "Dept: ${employee.department}    |    Designation: ${employee.designation}",
             MARGIN_X + 10f,
             y + 34f,
             bodyPaint
         )
-        y += 66f
+        canvas.drawText(
+            "Email: ${employee.email}    |    Bound Phone: ${employee.deviceModel ?: "Pending"}",
+            MARGIN_X + 10f,
+            y + 50f,
+            bodyPaint
+        )
+        y += 80f
 
         // Monthly Summary KPI Box
         canvas.drawText("Monthly Summary", MARGIN_X, y, sectionPaint)

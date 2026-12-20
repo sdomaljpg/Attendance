@@ -22,7 +22,7 @@ object CsvExporter {
         val employeeMap = employees.associateBy { it.uid }
         val sb = StringBuilder()
         sb.appendLine(
-            "Date (IST),Employee Code,Employee Name,Department,Check-In Time (IST),Check-Out Time (IST),Check-In Distance (m),Check-In Lat/Lng,Check-Out Distance (m),Check-Out Lat/Lng,Status,Early Departure,Bound Phone Model,Monthly Late Count,Monthly CL Deducted"
+            "Date (IST),Employee Code,Employee Name,Department,Mobile No.,Check-In Time (IST),Check-Out Time (IST),Check-In Distance (m),Check-In Lat/Lng,Check-Out Distance (m),Check-Out Lat/Lng,Status,Early Departure,Bound Phone Model,Monthly Late Count,Monthly CL Deducted"
         )
 
         if (records.isNotEmpty()) {
@@ -44,6 +44,7 @@ object CsvExporter {
                         escapeCsv(rec.employeeCode),
                         escapeCsv(rec.employeeName),
                         escapeCsv(emp?.department ?: ""),
+                        escapeCsv(emp?.mobileNumber?.ifBlank { "—" } ?: "—"),
                         escapeCsv(WbOfficeTimingEngine.formatTimeIst(rec.checkInTimestamp)),
                         escapeCsv(WbOfficeTimingEngine.formatTimeIst(rec.checkOutTimestamp)),
                         rec.checkInDistance?.let { String.format("%.1f", it) } ?: "—",
