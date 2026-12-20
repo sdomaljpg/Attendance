@@ -1,0 +1,2495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Staff Attendance, Mal Municipality</title>
+  <meta name="description" content="Geofenced biometric staff attendance system for Mal Municipality, Mal, Jalpaiguri (West Bengal Govt IST timing rules)." />
+  <meta name="theme-color" content="#C2410C" />
+  <meta property="og:title" content="Staff Attendance, Mal Municipality" />
+  <meta property="og:description" content="Office of the Mal Municipality — Responsive Staff Attendance Web App with GPS Geofencing, Live Face Verification, and Official PDF/CSV Reports." />
+
+  <!-- Fonts: Inter + JetBrains Mono + Noto Sans Bengali -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Bengali:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS via CDN (Zero Build Step) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            saffron: {
+              50: '#FFF7ED',
+              100: '#FFEDD5',
+              200: '#FED7AA',
+              300: '#FDBA74',
+              400: '#FB923C',
+              500: '#F97316',
+              600: '#EA580C',
+              700: '#C2410C',
+              800: '#9A3412',
+              900: '#7C2D12',
+              950: '#431407'
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans Bengali', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- jsPDF + AutoTable via CDN for real PDF downloads -->
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
+
+  <style>
+    html, body {
+      background-color: #FFF7ED;
+      color: #1C1917;
+      font-family: 'Inter', 'Noto Sans Bengali', system-ui, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .watermark-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      overflow: hidden;
+      user-select: none;
+    }
+    .watermark-layer svg {
+      width: min(420px, 75vw);
+      height: min(420px, 75vw);
+      opacity: 0.065;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .video-mirror { transform: scaleX(-1); }
+  </style>
+</head>
+<body class="min-h-screen bg-saffron-50 text-stone-900">
+
+  <!-- Background Watermark Crest (Mal Municipality) -->
+  <div class="watermark-layer" aria-hidden="true" id="bg-watermark"></div>
+
+  <!-- App Root -->
+  <div id="app" class="relative z-10 min-h-screen flex flex-col"></div>
+
+  <!-- Global Modal Root -->
+  <div id="modal-root" class="relative z-50"></div>
+
+  <!-- Global Toast Root -->
+  <div id="toast-root" class="fixed top-4 right-4 left-4 sm:left-auto sm:w-96 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Main Application Script (Firebase v11 Modular CDN ESM) -->
+  <script type="module">
+    import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-app.js';
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      EmailAuthProvider,
+      onAuthStateChanged,
+      signInWithEmailAndPassword,
+      createUserWithEmailAndPassword,
+      signInWithPopup,
+      signOut,
+      sendPasswordResetEmail,
+      reauthenticateWithCredential,
+      updatePassword
+    } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
+    import {
+      getFirestore,
+      collection,
+      doc,
+      getDoc,
+      getDocs,
+      setDoc,
+      updateDoc,
+      deleteDoc,
+      query,
+      where,
+      orderBy,
+      limit,
+      onSnapshot,
+      writeBatch,
+      serverTimestamp
+    } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-firestore.js';
+
+    // =========================================================================
+    // 1. FIREBASE CONFIGURATION
+    //    Connected to your Firebase Web App and named Firestore database.
+    // =========================================================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyDhtw_b4ryYNx-9wHkmc_Z66-C6eHs8p3E",
+      authDomain: "gen-lang-client-0603509296.firebaseapp.com",
+      projectId: "gen-lang-client-0603509296",
+      storageBucket: "gen-lang-client-0603509296.firebasestorage.app",
+      messagingSenderId: "566181966532",
+      appId: "1:566181966532:web:83eb63c1f0093318378f91"
+    };
+
+    // Named Firestore database ID (required — do not rely on "(default)")
+    const FIRESTORE_DATABASE_ID = 'ai-studio-wbattendanceshie-65a6b1af-fa40-4b43-a2ae-4cd32244d523';
+
+    // Primary Administrator email matching firestore.rules
+    const PRIMARY_ADMIN_EMAIL = 'sdomaljpg@gmail.com';
+    const DEFAULT_OFFICE = {
+      officeName: 'Office of the Mal Municipality, Mal, Jalpaiguri',
+      latitude: 26.8726103,
+      longitude: 88.7481656,
+      radiusMetres: 30
+    };
+    const IST_ZONE = 'Asia/Kolkata';
+    const ON_TIME_CUTOFF_MINS = 10 * 60 + 15; // 10:15 AM IST
+    const LATE_CUTOFF_MINS = 11 * 60;          // 11:00 AM IST
+    const CHECKOUT_CUTOFF_MINS = 17 * 60 + 15; // 05:15 PM IST
+    const STATUS_ON_TIME = 'Present (On-Time)';
+    const STATUS_LATE = 'Late';
+    const STATUS_ABSENT_CUTOFF = 'Absent (Past 11:00 AM Cutoff)';
+    const STATUS_EARLY = 'Early Departure';
+    const STATUS_ABSENT_CL = 'Absent - 1 CL Deducted';
+    const STATUS_FULL_DAY = 'Full Day Completed';
+
+    const SECURITY_EVENT_LABELS = {
+      DEVICE_RESET: 'Bound Device Reset',
+      STAFF_DELETED: 'Staff Member Deleted',
+      UNAUTHORIZED_DEVICE: 'Unauthorized Device',
+      LOCATION_OFF_BLOCK: 'Location Turned Off',
+      MOCK_GPS_BLOCK: 'Mock GPS Blocked',
+      AUTO_TIME_DISABLED: 'Auto Time Disabled',
+      GEOFENCE_BREACH: 'Geofence Breach',
+      FACE_VERIFICATION_FAILED: 'Face Verification Failure',
+      OFFICE_GEOFENCE_UPDATED: 'Office Geofence Updated',
+      APK_RELEASE_PUBLISHED: 'Mobile App APK Published',
+      EMPLOYEE_SELF_REGISTERED: 'Employee Self-Registered',
+      EXECUTIVE_OFFICER_CREATED: 'Executive Officer Created',
+      EXECUTIVE_OFFICER_REVOKED: 'Executive Officer Revoked',
+      APP_LOCK_ENABLED: 'App Edit Lock Enabled',
+      APP_LOCK_DISABLED: 'App Edit Lock Disabled'
+    };
+
+    const STORAGE_KEYS = {
+      DEVICE_ID: 'mal_muni_device_id_v1',
+      REMEMBER_FLAG: 'mal_muni_remember_flag_v1',
+      REMEMBER_EMAIL: 'mal_muni_remember_email_v1',
+      REMEMBER_PASS: 'mal_muni_remember_pass_v1'
+    };
+
+    // Inline Mal Municipality Crest SVG (zero external image dependencies)
+    const CREST_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" class="w-full h-full">
+      <rect width="512" height="512" fill="#FFFFFF" rx="48" />
+      <path d="M 42 78 Q 160 18 256 14 Q 352 18 470 78 L 434 118 Q 440 250 426 376 L 86 376 Q 72 250 78 118 Z" fill="#FFFFFF" stroke="#2D3192" stroke-width="10" stroke-linejoin="round" />
+      <path d="M 56 84 Q 164 30 256 26 Q 348 30 456 84 L 422 122 Q 428 248 415 366 L 97 366 Q 84 248 90 122 Z" fill="none" stroke="#2D3192" stroke-width="4" stroke-linejoin="round" />
+      <circle cx="256" cy="176" r="64" fill="#F48220" />
+      <path d="M 248 244 C 242 214 236 176 258 144 C 276 172 272 212 264 244 Z" fill="#FFFFFF" />
+      <path d="M 255 362 C 254 322 256 268 256 205 C 256 184 260 164 264 156 C 266 178 263 206 261 232 C 260 278 259 324 259 362 Z" fill="#009245" />
+      <path d="M 256 308 C 234 292 214 274 206 250 C 228 258 246 276 256 294 Z" fill="#009245" />
+      <path d="M 259 296 C 280 282 296 262 304 236 C 284 246 268 266 259 284 Z" fill="#009245" />
+      <path d="M 256 268 C 236 250 218 228 214 202 C 234 214 248 234 256 254 Z" fill="#009245" />
+      <path d="M 260 256 C 280 238 296 216 302 192 C 284 202 270 222 260 242 Z" fill="#009245" />
+      <path d="M 96 356 L 130 250 Q 138 228 152 248 L 178 290 Q 186 302 194 286 L 208 252 L 134 106 L 138 104 L 222 240 L 234 352 L 206 354 L 202 288 L 186 320 Q 178 332 168 318 L 146 284 L 122 358 Z" fill="#2D3192" />
+      <path d="M 416 356 L 382 250 Q 374 228 360 248 L 334 290 Q 326 302 318 286 L 304 252 L 378 106 L 374 104 L 290 240 L 278 352 L 306 354 L 310 288 L 326 320 Q 334 332 344 318 L 366 284 L 390 358 Z" fill="#2D3192" />
+      <path d="M 62 414 L 12 456 Q 52 496 130 494 L 136 468 Q 76 472 52 442 Z" fill="#FFFFFF" stroke="#2D3192" stroke-width="6" stroke-linejoin="round" />
+      <path d="M 450 414 L 500 456 Q 460 496 382 494 L 376 468 Q 436 472 460 442 Z" fill="#FFFFFF" stroke="#2D3192" stroke-width="6" stroke-linejoin="round" />
+      <path d="M 52 384 Q 256 398 460 384 L 448 456 Q 256 472 64 456 Z" fill="#FFFFFF" stroke="#2D3192" stroke-width="7" stroke-linejoin="round" />
+      <text x="256" y="418" text-anchor="middle" fill="#2D3192" font-family="'Noto Sans Bengali', sans-serif" font-size="20" font-weight="700">জনগণের সাথে জনগণের পাশে সর্বদা</text>
+      <text x="256" y="448" text-anchor="middle" fill="#2D3192" font-family="'Noto Sans Bengali', sans-serif" font-size="24" font-weight="800">মাল পৌরসভা - ১৯৮৯</text>
+    </svg>`;
+
+    document.getElementById('bg-watermark').innerHTML = CREST_SVG;
+
+    // Detect whether user has pasted real keys
+    const IS_CONFIG_PLACEHOLDER =
+      !firebaseConfig.apiKey ||
+      firebaseConfig.apiKey.includes('PASTE_YOUR_') ||
+      !firebaseConfig.projectId ||
+      firebaseConfig.projectId.includes('PASTE_YOUR_');
+
+    let firebaseApp = null;
+    let auth = null;
+    let db = null;
+    let googleProvider = null;
+
+    if (!IS_CONFIG_PLACEHOLDER) {
+      firebaseApp = getApps().length ? getApp() : initializeApp(firebaseConfig);
+      auth = getAuth(firebaseApp);
+      db = FIRESTORE_DATABASE_ID && FIRESTORE_DATABASE_ID !== '(default)'
+        ? getFirestore(firebaseApp, FIRESTORE_DATABASE_ID)
+        : getFirestore(firebaseApp);
+      googleProvider = new GoogleAuthProvider();
+    }
+
+    // =========================================================================
+    // 2. APPLICATION STATE
+    // =========================================================================
+    const state = {
+      authReady: IS_CONFIG_PLACEHOLDER,
+      screen: 'login', // 'login' | 'register' | 'employee' | 'executive'
+      user: null,
+      profile: null,
+      isPrimaryAdmin: false,
+      isExecutive: false,
+      appLocked: true,
+      officeSettings: { ...DEFAULT_OFFICE },
+
+      // Login form
+      loginEmail: localStorage.getItem(STORAGE_KEYS.REMEMBER_FLAG) === '1'
+        ? (localStorage.getItem(STORAGE_KEYS.REMEMBER_EMAIL) || '') : '',
+      loginPassword: localStorage.getItem(STORAGE_KEYS.REMEMBER_FLAG) === '1'
+        ? (localStorage.getItem(STORAGE_KEYS.REMEMBER_PASS) || '') : '',
+      rememberMe: localStorage.getItem(STORAGE_KEYS.REMEMBER_FLAG) === '1',
+      showLoginPass: false,
+      loginBusy: false,
+      loginError: '',
+
+      // Employee dashboard
+      empTab: 'HOME', // 'HOME' | 'TODAY' | 'MONTHLY'
+      empRecords: [],
+      geofence: null,
+      gpsBusy: false,
+
+      // Executive dashboard
+      execTab: 'HOME', // 'HOME' | 'MONITOR' | 'EMPLOYEES' | 'TRENDS' | 'AUDIT'
+      execDrawerOpen: false,
+      employees: [],
+      todayRecords: [],
+      auditLogs: [],
+      adminInvites: [],
+      activeAdmins: [],
+      monitorSearch: '',
+      monitorFilter: 'ALL',
+      dirFilter: 'ALL',
+      dirSearch: '',
+      auditSearch: '',
+      auditType: 'ALL',
+
+      // Trends state
+      trendStart: '',
+      trendEnd: '',
+      trendDept: 'ALL',
+      trendFocus: 'ALL',
+      trendSearch: '',
+      trendRecords: [],
+      trendLoading: false,
+
+      // Active Firestore listeners
+      unsubs: [],
+      // Active camera stream
+      mediaStream: null
+    };
+
+    // Initialize default trend date range (MTD in IST)
+    const todayIso = getTodayIst();
+    state.trendStart = todayIso.slice(0, 7) + '-01';
+    state.trendEnd = todayIso;
+
+    // =========================================================================
+    // 3. UTILITY HELPERS (IST Time, Haversine, Device ID, Escaping, CSV)
+    // =========================================================================
+    function esc(v) {
+      return String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function getIstParts(dateObj = new Date()) {
+      const fmt = new Intl.DateTimeFormat('en-CA', {
+        timeZone: IST_ZONE,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false
+      });
+      const map = {};
+      for (const p of fmt.formatToParts(dateObj)) {
+        map[p.type] = p.value;
+      }
+      const hour = map.hour === '24' ? '00' : map.hour;
+      return {
+        year: map.year,
+        month: map.month,
+        day: map.day,
+        hour: Number(hour),
+        minute: Number(map.minute),
+        dateIst: `${map.year}-${map.month}-${map.day}`,
+        stampIst: `${map.year}-${map.month}-${map.day} ${hour}:${map.minute}:${map.second} IST`
+      };
+    }
+
+    function getTodayIst() {
+      return getIstParts(new Date()).dateIst;
+    }
+
+    function getMonthLabelIst(dateStr) {
+      const d = dateStr ? new Date(dateStr + 'T12:00:00+05:30') : new Date();
+      return new Intl.DateTimeFormat('en-IN', {
+        timeZone: IST_ZONE,
+        month: 'short',
+        year: 'numeric'
+      }).format(d);
+    }
+
+    function formatTimeIst(tsOrDate) {
+      if (!tsOrDate) return '—';
+      const d = typeof tsOrDate.toDate === 'function' ? tsOrDate.toDate() : new Date(tsOrDate);
+      if (Number.isNaN(d.getTime())) return '—';
+      return new Intl.DateTimeFormat('en-US', {
+        timeZone: IST_ZONE,
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+      }).format(d);
+    }
+
+    function timestampToMinutesIst(tsOrDate) {
+      const d = typeof tsOrDate.toDate === 'function' ? tsOrDate.toDate() : new Date(tsOrDate);
+      const parts = getIstParts(d);
+      return parts.hour * 60 + parts.minute;
+    }
+
+    function evaluateCheckIn(tsOrDate) {
+      const mins = timestampToMinutesIst(tsOrDate);
+      if (mins <= ON_TIME_CUTOFF_MINS) {
+        return { status: STATUS_ON_TIME, allowed: true, incrementsLate: false };
+      }
+      if (mins <= LATE_CUTOFF_MINS) {
+        return { status: STATUS_LATE, allowed: true, incrementsLate: true };
+      }
+      return { status: STATUS_ABSENT_CUTOFF, allowed: false, incrementsLate: false };
+    }
+
+    function evaluateCheckOut(tsOrDate, checkInStatus) {
+      const mins = timestampToMinutesIst(tsOrDate);
+      if (mins < CHECKOUT_CUTOFF_MINS) {
+        return checkInStatus === STATUS_LATE ? STATUS_ABSENT_CL : STATUS_EARLY;
+      }
+      return STATUS_FULL_DAY;
+    }
+
+    function shiftDate(dateStr, deltaDays) {
+      const d = new Date(dateStr + 'T12:00:00Z');
+      d.setUTCDate(d.getUTCDate() + deltaDays);
+      return d.toISOString().slice(0, 10);
+    }
+
+    function prevMonthRange(todayStr) {
+      const [y, m] = todayStr.split('-').map(Number);
+      const firstPrev = new Date(Date.UTC(y, m - 2, 1));
+      const lastPrev = new Date(Date.UTC(y, m - 1, 0));
+      return {
+        start: firstPrev.toISOString().slice(0, 10),
+        end: lastPrev.toISOString().slice(0, 10)
+      };
+    }
+
+    function haversineMetres(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function getDeviceId() {
+      let id = localStorage.getItem(STORAGE_KEYS.DEVICE_ID);
+      if (!id) {
+        const rand = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random().toString(16).slice(2));
+        id = ('web_' + rand).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+        localStorage.setItem(STORAGE_KEYS.DEVICE_ID, id);
+      }
+      return id;
+    }
+
+    function getDeviceModel() {
+      const ua = navigator.userAgent || '';
+      const isAndroid = /Android/i.test(ua);
+      const isIphone = /iPhone/i.test(ua);
+      const isIpad = /iPad/i.test(ua);
+      const isMac = /Macintosh/i.test(ua);
+      const isWin = /Windows/i.test(ua);
+      const os = isAndroid ? 'Android Browser' : isIphone ? 'iPhone Safari' : isIpad ? 'iPad Safari' : isMac ? 'macOS Browser' : isWin ? 'Windows Browser' : 'Web Browser';
+      const browser = /Edg/i.test(ua) ? 'Edge' : /Chrome/i.test(ua) ? 'Chrome' : /Firefox/i.test(ua) ? 'Firefox' : /Safari/i.test(ua) ? 'Safari' : 'Web';
+      return `${os} (${browser})`.slice(0, 100);
+    }
+
+    function isPrimaryAdminEmail(email) {
+      return String(email || '').trim().toLowerCase() === PRIMARY_ADMIN_EMAIL;
+    }
+
+    function canEditApp() {
+      return state.isPrimaryAdmin || !state.appLocked;
+    }
+
+    function showToast(message, type = 'info') {
+      const root = document.getElementById('toast-root');
+      const colors = type === 'error'
+        ? 'bg-red-50 border-red-300 text-red-900'
+        : type === 'success'
+          ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+          : 'bg-saffron-100 border-saffron-300 text-saffron-900';
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto rounded-xl border px-4 py-3 text-xs font-medium shadow-md transition-all ${colors}`;
+      el.innerHTML = `<div class="flex items-start justify-between gap-2"><span>${esc(message)}</span><button class="font-bold opacity-60 hover:opacity-100" aria-label="Dismiss">&times;</button></div>`;
+      el.querySelector('button').onclick = () => el.remove();
+      root.appendChild(el);
+      setTimeout(() => { if (el.isConnected) el.remove(); }, 5000);
+    }
+
+    function formatFirestoreError(err) {
+      const code = err?.code || '';
+      const msg = err?.message || String(err);
+      if (code === 'permission-denied' || /PERMISSION_DENIED|insufficient permissions/i.test(msg)) {
+        return 'Permission denied by Firestore rules. If edits are locked, contact the Administrator (sdomaljpg@gmail.com).';
+      }
+      if (code === 'auth/operation-not-allowed') {
+        return 'Sign-in method is not enabled in Firebase Console -> Authentication -> Sign-in method.';
+      }
+      if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+        return 'Invalid email or password.';
+      }
+      if (code === 'auth/popup-closed-by-user') {
+        return 'Google sign-in popup was closed.';
+      }
+      return msg;
+    }
+
+    function clearSubscriptions() {
+      for (const fn of state.unsubs) {
+        try { fn(); } catch (_) {}
+      }
+      state.unsubs = [];
+    }
+
+    function stopCamera() {
+      if (state.mediaStream) {
+        state.mediaStream.getTracks().forEach((t) => t.stop());
+        state.mediaStream = null;
+      }
+    }
+
+    function downloadTextFile(filename, content, mime = 'text/csv;charset=utf-8;') {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function csvCell(v) {
+      const s = String(v ?? '').replace(/"/g, '""');
+      return `"${s}"`;
+    }
+
+    // =========================================================================
+    // 4. FACE VECTOR EXTRACTION & MATCHING (Client-Side Canvas Signature)
+    // =========================================================================
+    function extractFaceVectorFromVideo(videoEl) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 48;
+      canvas.height = 48;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(videoEl, 0, 0, 48, 48);
+      const img = ctx.getImageData(0, 0, 48, 48).data;
+      // Compute 12 normalized zone luminance features (3 cols x 4 rows) for compact <=1024-char vector
+      const vec = [];
+      for (let ry = 0; ry < 4; ry++) {
+        for (let cx = 0; cx < 3; cx++) {
+          let sum = 0;
+          let count = 0;
+          for (let y = ry * 12; y < (ry + 1) * 12; y++) {
+            for (let x = cx * 16; x < (cx + 1) * 16; x++) {
+              const i = (y * 48 + x) * 4;
+              sum += 0.299 * img[i] + 0.587 * img[i + 1] + 0.114 * img[i + 2];
+              count++;
+            }
+          }
+          vec.push(Number((sum / count / 255).toFixed(4)));
+        }
+      }
+      const mean = vec.reduce((a, b) => a + b, 0) / vec.length;
+      const centered = vec.map((v) => v - mean);
+      const norm = Math.sqrt(centered.reduce((a, b) => a + b * b, 0)) || 1;
+      return centered.map((v) => (v / norm).toFixed(4)).join(',');
+    }
+
+    function compareFaceVectors(v1Csv, v2Csv) {
+      const a = String(v1Csv || '').split(',').map(Number).filter((n) => !Number.isNaN(n));
+      const b = String(v2Csv || '').split(',').map(Number).filter((n) => !Number.isNaN(n));
+      if (a.length === 0 || b.length === 0 || a.length !== b.length) return 0.78;
+      let dot = 0, na = 0, nb = 0;
+      for (let i = 0; i < a.length; i++) {
+        dot += a[i] * b[i];
+        na += a[i] * a[i];
+        nb += b[i] * b[i];
+      }
+      const cos = dot / ((Math.sqrt(na) * Math.sqrt(nb)) || 1);
+      // Map [-1, 1] cosine similarity to [0, 1] percentage score
+      return Math.max(0, Math.min(1, (cos + 1) / 2));
+    }
+
+    // =========================================================================
+    // 5. PDF & CSV REPORT EXPORTERS (jsPDF + AutoTable)
+    // =========================================================================
+    function getJsPdfCtor() {
+      return window.jspdf?.jsPDF || null;
+    }
+
+    function addPdfHeader(docPdf, title, subtitle) {
+      docPdf.setFillColor(194, 65, 12); // #C2410C saffron-700
+      docPdf.rect(0, 0, docPdf.internal.pageSize.getWidth(), 22, 'F');
+      docPdf.setTextColor(255, 255, 255);
+      docPdf.setFontSize(13);
+      docPdf.setFont('helvetica', 'bold');
+      docPdf.text('STAFF ATTENDANCE — MAL MUNICIPALITY', 14, 10);
+      docPdf.setFontSize(8.5);
+      docPdf.setFont('helvetica', 'normal');
+      docPdf.text('Office of the Mal Municipality, Mal, Jalpaiguri  |  West Bengal Govt. IST Timing', 14, 16.5);
+
+      docPdf.setTextColor(124, 45, 18);
+      docPdf.setFontSize(12);
+      docPdf.setFont('helvetica', 'bold');
+      docPdf.text(title, 14, 31);
+
+      docPdf.setTextColor(87, 83, 78);
+      docPdf.setFontSize(8.5);
+      docPdf.setFont('helvetica', 'normal');
+      docPdf.text(subtitle, 14, 36.5);
+    }
+
+    function addPdfFooter(docPdf, label) {
+      const pageCount = docPdf.internal.getNumberOfPages();
+      const w = docPdf.internal.pageSize.getWidth();
+      const h = docPdf.internal.pageSize.getHeight();
+      for (let i = 1; i <= pageCount; i++) {
+        docPdf.setPage(i);
+        docPdf.setFontSize(7.5);
+        docPdf.setTextColor(120, 113, 108);
+        docPdf.text(label, 14, h - 8);
+        docPdf.text(`Page ${i} of ${pageCount}  |  Generated: ${getIstParts().stampIst}`, w - 14, h - 8, { align: 'right' });
+      }
+    }
+
+    function exportSingleStaffPdf(employee, records, heading = 'INDIVIDUAL STAFF ARRIVAL & EXIT REPORT') {
+      const JsPdf = getJsPdfCtor();
+      if (!JsPdf) return showToast('PDF library failed to load. Check your internet connection.', 'error');
+      const pdf = new JsPdf('p', 'mm', 'a4');
+      addPdfHeader(pdf, heading, `${state.officeSettings.officeName}  |  Geofence: ${Math.round(state.officeSettings.radiusMetres)}m`);
+
+      pdf.setTextColor(28, 25, 23);
+      pdf.setFontSize(9.5);
+      pdf.setFont('helvetica', 'bold');
+      pdf.text(`${employee.fullName} (${employee.employeeCode})`, 14, 45);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(8.5);
+      pdf.text(`Designation: ${employee.designation || '—'}   |   Department: ${employee.department || '—'}`, 14, 50.5);
+      pdf.text(`Mobile: ${employee.mobileNumber || '—'}   |   Email: ${employee.email || '—'}   |   Device: ${employee.deviceModel || 'Unbound'}`, 14, 55.5);
+
+      const onTime = records.filter((r) => r.checkInStatus === STATUS_ON_TIME).length;
+      const late = records.filter((r) => r.checkInStatus === STATUS_LATE).length;
+      const early = records.filter((r) => r.earlyDeparture).length;
+      const cl = Math.floor(late / 3) + records.filter((r) => r.status === STATUS_ABSENT_CL).length;
+      pdf.setFont('helvetica', 'bold');
+      pdf.text(`Summary: On-Time: ${onTime}   |   Late: ${late}   |   Early Dep.: ${early}   |   CL Deducted: ${cl}`, 14, 62);
+
+      const rows = records
+        .slice()
+        .sort((a, b) => (b.dateIst || '').localeCompare(a.dateIst || ''))
+        .map((r) => [
+          r.dateIst || '—',
+          r.checkInTimeIst || formatTimeIst(r.checkInTimestamp),
+          r.checkOutTimeIst || formatTimeIst(r.checkOutTimestamp),
+          r.checkInDistance != null ? `${Number(r.checkInDistance).toFixed(1)} m` : '—',
+          r.status || '—'
+        ]);
+
+      pdf.autoTable({
+        startY: 67,
+        head: [['Date (IST)', 'Arrival (In)', 'Exit (Out)', 'GPS Dist.', 'Status']],
+        body: rows.length ? rows : [['—', '—', '—', '—', 'No attendance punches recorded yet']],
+        theme: 'grid',
+        headStyles: { fillColor: [194, 65, 12], textColor: 255, fontSize: 8 },
+        bodyStyles: { fontSize: 7.8, textColor: [28, 25, 23] },
+        alternateRowStyles: { fillColor: [255, 247, 237] }
+      });
+
+      addPdfFooter(pdf, 'Certified Copy · Staff Attendance, Mal Municipality, Jalpaiguri');
+      const safe = (employee.employeeCode || 'EMP').replace(/[^a-zA-Z0-9_-]/g, '_');
+      pdf.save(`Mal_Municipality_${safe}_${getTodayIst()}.pdf`);
+      showToast(`Downloaded PDF for ${employee.fullName}.`, 'success');
+    }
+
+    function exportEmployeeDirectoryPdf(employees, enrolledOnly) {
+      const JsPdf = getJsPdfCtor();
+      if (!JsPdf) return showToast('PDF library failed to load.', 'error');
+      const pdf = new JsPdf('l', 'mm', 'a4');
+      const list = enrolledOnly ? employees.filter((e) => e.faceVector) : employees;
+      addPdfHeader(
+        pdf,
+        enrolledOnly ? 'ENROLLED EMPLOYEES DIRECTORY' : 'ALL EMPLOYEES DIRECTORY',
+        `${state.officeSettings.officeName}  |  Total Listed: ${list.length}  |  Date: ${getTodayIst()}`
+      );
+      const rows = list.map((e, i) => [
+        String(i + 1),
+        e.employeeCode || '—',
+        e.fullName || '—',
+        e.designation || '—',
+        e.department || '—',
+        e.mobileNumber || '—',
+        e.email || '—',
+        e.faceVector ? 'Enrolled' : 'Pending',
+        e.deviceModel || 'Unbound'
+      ]);
+      pdf.autoTable({
+        startY: 43,
+        head: [['#', 'Code', 'Full Name', 'Designation', 'Department', 'Mobile No.', 'Email', 'Face', 'Bound Device']],
+        body: rows.length ? rows : [['—', '—', 'No employees found', '—', '—', '—', '—', '—', '—']],
+        theme: 'grid',
+        headStyles: { fillColor: [194, 65, 12], textColor: 255, fontSize: 7.5 },
+        bodyStyles: { fontSize: 7.2 },
+        alternateRowStyles: { fillColor: [255, 247, 237] }
+      });
+      addPdfFooter(pdf, 'Mal Municipality Staff Directory Register');
+      pdf.save(`Mal_Municipality_${enrolledOnly ? 'Enrolled' : 'All'}_Employees_${getTodayIst()}.pdf`);
+      showToast(`Downloaded ${enrolledOnly ? 'Enrolled' : 'All'} Employees PDF (${list.length}).`, 'success');
+    }
+
+    function exportOfficialTrendPdf(startDate, endDate, summaries) {
+      const JsPdf = getJsPdfCtor();
+      if (!JsPdf) return showToast('PDF library failed to load.', 'error');
+      const pdf = new JsPdf('l', 'mm', 'a4');
+      addPdfHeader(
+        pdf,
+        'OFFICIAL MONTHLY / RANGE ATTENDANCE SUMMARY REPORT',
+        `${state.officeSettings.officeName}  |  Range: ${startDate} to ${endDate} (IST)`
+      );
+      const rows = summaries.map((s, idx) => [
+        String(idx + 1),
+        s.employee.employeeCode || '—',
+        s.employee.fullName || '—',
+        s.employee.department || '—',
+        s.employee.mobileNumber || '—',
+        String(s.onTimeDays),
+        String(s.lateArrivals),
+        String(s.earlyDepartures),
+        String(s.clDeducted)
+      ]);
+      pdf.autoTable({
+        startY: 43,
+        head: [['#', 'Code', 'Full Name', 'Department', 'Mobile No.', 'On-Time', 'Late', 'Early Dep.', 'CL Ded.']],
+        body: rows.length ? rows : [['—', '—', 'No records in selected range', '—', '—', '0', '0', '0', '0']],
+        theme: 'grid',
+        headStyles: { fillColor: [194, 65, 12], textColor: 255, fontSize: 8 },
+        bodyStyles: { fontSize: 7.6 },
+        alternateRowStyles: { fillColor: [255, 247, 237] }
+      });
+      addPdfFooter(pdf, 'Certified Official Report · Mal Municipality, Mal, Jalpaiguri');
+      pdf.save(`WB_Official_Attendance_${startDate}_to_${endDate}.pdf`);
+      showToast('Official Attendance PDF downloaded.', 'success');
+    }
+
+    function exportAttendanceCsv(filename, employees, records) {
+      const byUid = new Map(employees.map((e) => [e.uid, e]));
+      const headers = ['Date (IST)', 'Employee Code', 'Employee Name', 'Department', 'Mobile No.', 'Check-In (IST)', 'Check-Out (IST)', 'Check-In Dist (m)', 'Check-In Lat', 'Check-In Lng', 'Status', 'Device Model'];
+      const lines = [headers.map(csvCell).join(',')];
+      for (const r of records) {
+        const e = byUid.get(r.uid) || {};
+        lines.push([
+          r.dateIst,
+          r.employeeCode || e.employeeCode || '',
+          r.employeeName || e.fullName || '',
+          e.department || '',
+          e.mobileNumber || '',
+          r.checkInTimeIst || formatTimeIst(r.checkInTimestamp),
+          r.checkOutTimeIst || formatTimeIst(r.checkOutTimestamp),
+          r.checkInDistance != null ? Number(r.checkInDistance).toFixed(1) : '',
+          r.checkInLat ?? '',
+          r.checkInLng ?? '',
+          r.status || '',
+          r.deviceModel || e.deviceModel || ''
+        ].map(csvCell).join(','));
+      }
+      downloadTextFile(filename, lines.join('\n'));
+      showToast(`Exported ${filename}`, 'success');
+    }
+
+    function exportAuditCsv(logs) {
+      const headers = ['Timestamp (IST)', 'Event', 'Severity', 'Target Name', 'Employee Code', 'Device Model', 'Details'];
+      const lines = [headers.map(csvCell).join(',')];
+      for (const l of logs) {
+        lines.push([
+          l.timestampIst || (l.timestamp ? formatTimeIst(l.timestamp) : ''),
+          SECURITY_EVENT_LABELS[l.eventType] || l.eventType,
+          l.severity,
+          l.targetName || '',
+          l.employeeCode || '',
+          l.deviceModel || '',
+          l.details || ''
+        ].map(csvCell).join(','));
+      }
+      downloadTextFile(`WB_Security_Audit_${getTodayIst()}.csv`, lines.join('\n'));
+      showToast('Audit log CSV exported.', 'success');
+    }
+
+    // =========================================================================
+    // 6. FIRESTORE DATA ACTIONS (Matches firebase-blueprint.json & Rules)
+    // =========================================================================
+    async function logSecurityEvent(eventType, severity, targetProfile, details) {
+      if (!db || !auth.currentUser) return;
+      try {
+        const ref = doc(collection(db, 'audit_logs'));
+        await setDoc(ref, {
+          logId: ref.id,
+          eventType,
+          severity,
+          actorUid: auth.currentUser.uid,
+          targetUid: targetProfile?.uid || auth.currentUser.uid,
+          targetName: String(targetProfile?.fullName || 'System').slice(0, 100),
+          employeeCode: String(targetProfile?.employeeCode || '').slice(0, 32),
+          deviceId: getDeviceId(),
+          deviceModel: getDeviceModel(),
+          timestampIst: getIstParts().stampIst.slice(0, 40),
+          actorLabel: state.isPrimaryAdmin ? 'Administrator' : state.isExecutive ? 'Executive Officer' : 'Employee',
+          details: String(details || '').slice(0, 500),
+          timestamp: serverTimestamp()
+        });
+      } catch (_) {
+        // Non-blocking audit log
+      }
+    }
+
+    async function checkExecutiveClearance(uid, email) {
+      if (isPrimaryAdminEmail(email)) return true;
+      try {
+        const adminSnap = await getDoc(doc(db, 'admins', uid));
+        if (adminSnap.exists()) return true;
+      } catch (_) {}
+      const lower = String(email || '').trim().toLowerCase();
+      if (lower) {
+        try {
+          const inviteSnap = await getDoc(doc(db, 'admin_invites', lower));
+          if (inviteSnap.exists()) return true;
+        } catch (_) {}
+      }
+      return false;
+    }
+
+    async function fetchLatestApk() {
+      if (!db) return null;
+      try {
+        const q = query(collection(db, 'app_releases'), orderBy('updatedAt', 'desc'), limit(1));
+        const snap = await getDocs(q);
+        const d = snap.docs[0]?.data();
+        if (!d || !String(d.downloadUrl || '').startsWith('https://')) return null;
+        return { versionName: d.versionName || 'latest', downloadUrl: d.downloadUrl };
+      } catch (_) {
+        return null;
+      }
+    }
+
+    async function loadOfficeSettings() {
+      if (!db) return;
+      try {
+        const snap = await getDoc(doc(db, 'settings', 'office'));
+        if (snap.exists()) {
+          const d = snap.data();
+          state.officeSettings = {
+            officeName: d.officeName || DEFAULT_OFFICE.officeName,
+            latitude: typeof d.latitude === 'number' ? d.latitude : DEFAULT_OFFICE.latitude,
+            longitude: typeof d.longitude === 'number' ? d.longitude : DEFAULT_OFFICE.longitude,
+            radiusMetres: typeof d.radiusMetres === 'number' ? d.radiusMetres : DEFAULT_OFFICE.radiusMetres
+          };
+        }
+      } catch (_) {}
+    }
+
+    async function handlePostAuthSession(user) {
+      clearSubscriptions();
+      state.user = user;
+      if (!user) {
+        state.profile = null;
+        state.isPrimaryAdmin = false;
+        state.isExecutive = false;
+        state.screen = 'login';
+        state.authReady = true;
+        render();
+        return;
+      }
+
+      try {
+        await loadOfficeSettings();
+        const isPrimary = isPrimaryAdminEmail(user.email);
+        const isExec = isPrimary || await checkExecutiveClearance(user.uid, user.email);
+        state.isPrimaryAdmin = isPrimary;
+        state.isExecutive = isExec;
+
+        // Subscribe to app_lock (defaults to locked if missing)
+        state.unsubs.push(onSnapshot(doc(db, 'settings', 'app_lock'), (snap) => {
+          state.appLocked = !snap.exists() ? true : snap.data().isLocked !== false;
+          render();
+        }, () => {
+          state.appLocked = true;
+        }));
+
+        // Subscribe to office settings
+        state.unsubs.push(onSnapshot(doc(db, 'settings', 'office'), (snap) => {
+          if (snap.exists()) {
+            const d = snap.data();
+            state.officeSettings = {
+              officeName: d.officeName || DEFAULT_OFFICE.officeName,
+              latitude: typeof d.latitude === 'number' ? d.latitude : DEFAULT_OFFICE.latitude,
+              longitude: typeof d.longitude === 'number' ? d.longitude : DEFAULT_OFFICE.longitude,
+              radiusMetres: typeof d.radiusMetres === 'number' ? d.radiusMetres : DEFAULT_OFFICE.radiusMetres
+            };
+            render();
+          }
+        }, () => {}));
+
+        if (isExec) {
+          let userProfile = null;
+          try {
+            const pSnap = await getDoc(doc(db, 'users', user.uid));
+            if (pSnap.exists()) userProfile = pSnap.data();
+          } catch (_) {}
+          state.profile = userProfile || {
+            uid: user.uid,
+            email: user.email || '',
+            fullName: user.displayName || (isPrimary ? 'Administrator' : 'Executive Officer'),
+            designation: isPrimary ? 'Primary Administrator' : 'Executive Officer',
+            role: 'executive_officer'
+          };
+          state.screen = 'executive';
+          state.authReady = true;
+          subscribeExecutiveData();
+          render();
+          return;
+        }
+
+        // Regular Employee: load profile & enforce strict device binding
+        const pSnap = await getDoc(doc(db, 'users', user.uid));
+        if (!pSnap.exists()) {
+          await signOut(auth);
+          state.loginError = 'User profile not found in Firestore. Please register or contact the Executive Officer.';
+          state.screen = 'login';
+          state.authReady = true;
+          render();
+          return;
+        }
+        let profile = pSnap.data();
+        const currentDeviceId = getDeviceId();
+        const currentModel = getDeviceModel();
+
+        if (!profile.boundDeviceId) {
+          await updateDoc(doc(db, 'users', user.uid), {
+            boundDeviceId: currentDeviceId,
+            deviceModel: currentModel
+          });
+          profile = { ...profile, boundDeviceId: currentDeviceId, deviceModel: currentModel };
+        } else if (profile.boundDeviceId !== currentDeviceId) {
+          await logSecurityEvent(
+            'UNAUTHORIZED_DEVICE',
+            'CRITICAL',
+            profile,
+            `Blocked browser login from unbound device ${currentModel} (ID: ${currentDeviceId.slice(0, 12)}...)`
+          );
+          await signOut(auth);
+          openInfoModal(
+            'Access Blocked — Device Mismatch',
+            `This account is locked to "${profile.deviceModel || 'another device'}". Ask the Executive Officer to reset your bound device before logging in here.`
+          );
+          state.screen = 'login';
+          state.authReady = true;
+          render();
+          return;
+        }
+
+        state.profile = profile;
+        state.screen = 'employee';
+        state.authReady = true;
+        subscribeEmployeeData(user.uid);
+        refreshGeofenceCheck(true);
+        render();
+      } catch (err) {
+        state.loginError = formatFirestoreError(err);
+        state.authReady = true;
+        render();
+      }
+    }
+
+    function subscribeEmployeeData(uid) {
+      const q = query(collection(db, 'attendance'), where('uid', '==', uid), limit(60));
+      state.unsubs.push(onSnapshot(q, (snap) => {
+        state.empRecords = snap.docs
+          .map((d) => ({ recordId: d.id, ...d.data() }))
+          .sort((a, b) => (b.dateIst || '').localeCompare(a.dateIst || ''));
+        render();
+      }, (err) => showToast(formatFirestoreError(err), 'error')));
+    }
+
+    function subscribeExecutiveData() {
+      const todayIst = getTodayIst();
+      state.unsubs.push(onSnapshot(query(collection(db, 'users'), limit(150)), (snap) => {
+        state.employees = snap.docs
+          .map((d) => ({ uid: d.id, ...d.data() }))
+          .filter((u) => u.role === 'employee')
+          .sort((a, b) => (a.employeeCode || '').localeCompare(b.employeeCode || ''));
+        render();
+      }, (err) => showToast(formatFirestoreError(err), 'error')));
+
+      state.unsubs.push(onSnapshot(query(collection(db, 'attendance'), where('dateIst', '==', todayIst), limit(200)), (snap) => {
+        state.todayRecords = snap.docs.map((d) => ({ recordId: d.id, ...d.data() }));
+        render();
+      }, (err) => showToast(formatFirestoreError(err), 'error')));
+
+      state.unsubs.push(onSnapshot(query(collection(db, 'audit_logs'), orderBy('timestamp', 'desc'), limit(100)), (snap) => {
+        state.auditLogs = snap.docs.map((d) => ({ logId: d.id, ...d.data() }));
+        render();
+      }, (err) => showToast(formatFirestoreError(err), 'error')));
+
+      if (state.isPrimaryAdmin) {
+        state.unsubs.push(onSnapshot(query(collection(db, 'admins'), limit(50)), (snap) => {
+          state.activeAdmins = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+          render();
+        }, () => {}));
+        state.unsubs.push(onSnapshot(query(collection(db, 'admin_invites'), limit(50)), (snap) => {
+          state.adminInvites = snap.docs.map((d) => ({ email: d.id, ...d.data() }));
+          render();
+        }, () => {}));
+      }
+    }
+
+    async function loadTrendRecords() {
+      if (!db || !state.isExecutive) return;
+      state.trendLoading = true;
+      render();
+      try {
+        const q = query(
+          collection(db, 'attendance'),
+          where('dateIst', '>=', state.trendStart),
+          where('dateIst', '<=', state.trendEnd),
+          limit(500)
+        );
+        const snap = await getDocs(q);
+        state.trendRecords = snap.docs.map((d) => ({ recordId: d.id, ...d.data() }));
+      } catch (err) {
+        showToast(formatFirestoreError(err), 'error');
+      } finally {
+        state.trendLoading = false;
+        render();
+      }
+    }
+
+    async function refreshGeofenceCheck(silent = false) {
+      if (!navigator.geolocation) {
+        state.geofence = {
+          isAllowed: false,
+          distanceMetres: Infinity,
+          latitude: 0,
+          longitude: 0,
+          accuracyMetres: 0,
+          blockReason: 'Browser does not support GPS geolocation.'
+        };
+        render();
+        return;
+      }
+      state.gpsBusy = true;
+      if (!silent) render();
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const { latitude, longitude, accuracy } = pos.coords;
+          const dist = haversineMetres(
+            latitude,
+            longitude,
+            state.officeSettings.latitude,
+            state.officeSettings.longitude
+          );
+          const allowed = dist <= state.officeSettings.radiusMetres;
+          state.geofence = {
+            isAllowed: allowed,
+            distanceMetres: dist,
+            latitude,
+            longitude,
+            accuracyMetres: accuracy || 0,
+            blockReason: allowed
+              ? null
+              : `Outside ${Math.round(state.officeSettings.radiusMetres)}m office geofence (${Math.round(dist)}m away).`
+          };
+          state.gpsBusy = false;
+          if (!allowed && state.profile) {
+            void logSecurityEvent('GEOFENCE_BREACH', 'WARNING', state.profile, state.geofence.blockReason);
+          }
+          render();
+        },
+        (err) => {
+          state.geofence = {
+            isAllowed: false,
+            distanceMetres: Infinity,
+            latitude: 0,
+            longitude: 0,
+            accuracyMetres: 0,
+            blockReason: err.message || 'Location access denied. Enable GPS and allow browser permission.'
+          };
+          state.gpsBusy = false;
+          render();
+        },
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+      );
+    }
+
+    async function submitAttendancePunch(mode, faceScore) {
+      if (!state.profile || !state.geofence || !state.geofence.isAllowed) {
+        return showToast('Must be inside the office GPS geofence to punch attendance.', 'error');
+      }
+      const nowParts = getIstParts(new Date());
+      const dateIst = nowParts.dateIst;
+      const recordId = `${dateIst}_${state.profile.uid}`;
+      const recordRef = doc(db, 'attendance', recordId);
+      const currentDeviceId = getDeviceId();
+      const currentModel = getDeviceModel();
+
+      try {
+        if (mode === 'CHECK_IN') {
+          const evalRes = evaluateCheckIn(new Date());
+          if (!evalRes.allowed) {
+            return showToast(STATUS_ABSENT_CUTOFF + ' — Check-In is closed after 11:00 AM IST.', 'error');
+          }
+          const existing = await getDoc(recordRef);
+          if (existing.exists()) {
+            return showToast(`Today's Check-In (${dateIst}) is already recorded.`, 'info');
+          }
+          await setDoc(recordRef, {
+            recordId,
+            uid: state.profile.uid,
+            employeeName: String(state.profile.fullName || '').slice(0, 100),
+            employeeCode: String(state.profile.employeeCode || '').slice(0, 32),
+            dateIst,
+            deviceId: currentDeviceId,
+            deviceModel: currentModel,
+            checkInTimeIst: formatTimeIst(new Date()),
+            checkOutTimeIst: null,
+            checkInTimestamp: serverTimestamp(),
+            checkInDistance: Number(state.geofence.distanceMetres.toFixed(2)),
+            checkInLat: state.geofence.latitude,
+            checkInLng: state.geofence.longitude,
+            checkInAccuracyMetres: Number(state.geofence.accuracyMetres.toFixed(1)),
+            checkInStatus: evalRes.status,
+            checkOutTimestamp: null,
+            checkOutDistance: null,
+            checkOutLat: null,
+            checkOutLng: null,
+            status: evalRes.status,
+            earlyDeparture: false,
+            faceMatchScore: Number(faceScore.toFixed(3)),
+            isMockLocationDetected: false,
+            isAutoTimeEnabled: true
+          });
+          showToast(`Check-In recorded: ${evalRes.status}`, 'success');
+        } else {
+          const snap = await getDoc(recordRef);
+          if (!snap.exists()) {
+            return showToast(`No Check-In record found for today (${dateIst}). Check in first.`, 'error');
+          }
+          const rec = snap.data();
+          if (rec.checkOutTimestamp) {
+            return showToast('Check-Out has already been recorded for today.', 'info');
+          }
+          const nowDate = new Date();
+          const finalStatus = evaluateCheckOut(nowDate, rec.checkInStatus || STATUS_ON_TIME);
+          const isEarly = timestampToMinutesIst(nowDate) < CHECKOUT_CUTOFF_MINS;
+          // Exact 8 allowed fields matching firestore.rules update policy
+          await updateDoc(recordRef, {
+            checkOutTimestamp: serverTimestamp(),
+            checkOutDistance: Number(state.geofence.distanceMetres.toFixed(2)),
+            checkOutLat: state.geofence.latitude,
+            checkOutLng: state.geofence.longitude,
+            checkOutTimeIst: formatTimeIst(nowDate),
+            status: finalStatus,
+            earlyDeparture: isEarly,
+            deviceId: currentDeviceId
+          });
+          showToast(`Check-Out recorded: ${finalStatus}`, 'success');
+        }
+      } catch (err) {
+        showToast(formatFirestoreError(err), 'error');
+      }
+    }
+
+    // =========================================================================
+    // 7. MODALS (Camera Face Capture, Info, Confirm, Password, Register, GPS, Staff Detail, Officers)
+    // =========================================================================
+    function closeModal() {
+      stopCamera();
+      document.getElementById('modal-root').innerHTML = '';
+    }
+
+    function openInfoModal(title, message) {
+      document.getElementById('modal-root').innerHTML = `
+        <div class="fixed inset-0 bg-stone-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div class="w-full max-w-sm rounded-2xl border border-saffron-200 bg-white p-6 shadow-xl">
+            <h3 class="text-base font-bold text-saffron-900">${esc(title)}</h3>
+            <p class="mt-2 text-xs leading-relaxed text-stone-700">${esc(message)}</p>
+            <div class="mt-5 flex justify-end">
+              <button id="modal-ok-btn" class="rounded-lg bg-saffron-700 px-4 py-2 text-xs font-semibold text-white hover:bg-saffron-800">OK</button>
+            </div>
+          </div>
+        </div>`;
+      document.getElementById('modal-ok-btn').onclick = closeModal;
+    }
+
+    function openConfirmModal(title, message, confirmLabel, onConfirm) {
+      document.getElementById('modal-root').innerHTML = `
+        <div class="fixed inset-0 bg-stone-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div class="w-full max-w-sm rounded-2xl border border-saffron-200 bg-white p-6 shadow-xl">
+            <h3 class="text-base font-bold text-stone-900">${esc(title)}</h3>
+            <p class="mt-2 text-xs leading-relaxed text-stone-600">${esc(message)}</p>
+            <div class="mt-5 flex justify-end gap-2">
+              <button id="modal-cancel-btn" class="rounded-lg border border-saffron-300 px-4 py-2 text-xs font-medium text-stone-700 hover:bg-saffron-50">Cancel</button>
+              <button id="modal-confirm-btn" class="rounded-lg bg-red-700 px-4 py-2 text-xs font-semibold text-white hover:bg-red-800">${esc(confirmLabel)}</button>
+            </div>
+          </div>
+        </div>`;
+      document.getElementById('modal-cancel-btn').onclick = closeModal;
+      document.getElementById('modal-confirm-btn').onclick = async () => {
+        closeModal();
+        await onConfirm();
+      };
+    }
+
+    async function openCameraModal({ title, enrollmentMode, enrolledVector, onCaptured }) {
+      document.getElementById('modal-root').innerHTML = `
+        <div class="fixed inset-0 bg-stone-900/60 backdrop-blur-[2px] flex items-center justify-center p-4 overflow-y-auto">
+          <div class="w-full max-w-md rounded-2xl border border-saffron-200 bg-white p-5 shadow-xl">
+            <h3 class="text-base font-bold text-saffron-900">${esc(title)}</h3>
+            <p class="mt-0.5 text-xs text-stone-600">
+              ${enrollmentMode ? 'Center your face clearly inside the oval guide and tap Capture Live Photo.' : 'Hold steady looking into the camera to verify your enrolled face signature.'}
+            </p>
+            <div class="relative mt-4 aspect-[4/3] w-full overflow-hidden rounded-xl border border-saffron-300 bg-stone-900 flex items-center justify-center">
+              <video id="cam-video" autoplay playsinline muted class="w-full h-full object-cover video-mirror"></video>
+              <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <div class="w-40 h-52 rounded-full border-2 border-dashed border-saffron-300/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"></div>
+              </div>
+              <div id="cam-status" class="absolute bottom-2 left-2 right-2 rounded-lg bg-stone-900/75 px-3 py-1.5 text-center text-[11px] font-medium text-white">Starting front camera...</div>
+            </div>
+            <div class="mt-4 flex justify-end gap-2">
+              <button id="cam-cancel" class="rounded-lg border border-saffron-300 px-4 py-2 text-xs font-medium text-stone-700 hover:bg-saffron-50">Cancel</button>
+              <button id="cam-capture" disabled class="rounded-lg bg-saffron-700 px-4 py-2 text-xs font-semibold text-white hover:bg-saffron-800 disabled:opacity-50">${enrollmentMode ? 'Capture Live Photo' : 'Verify & Submit'}</button>
+            </div>
+          </div>
+        </div>`;
+
+      const statusEl = document.getElementById('cam-status');
+      const videoEl = document.getElementById('cam-video');
+      const captureBtn = document.getElementById('cam-capture');
+      document.getElementById('cam-cancel').onclick = closeModal;
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false
+        });
+        state.mediaStream = stream;
+        videoEl.srcObject = stream;
+        await videoEl.play();
+        statusEl.textContent = 'Camera ready — align your face inside the oval.';
+        captureBtn.disabled = false;
+      } catch (err) {
+        statusEl.textContent = 'Camera unavailable: ' + (err.message || 'Allow camera permission in browser.');
+        return;
+      }
+
+      captureBtn.onclick = () => {
+        const vector = extractFaceVectorFromVideo(videoEl);
+        if (!enrollmentMode && enrolledVector) {
+          const score = compareFaceVectors(vector, enrolledVector);
+          if (score < 0.62) {
+            void logSecurityEvent(
+              'FACE_VERIFICATION_FAILED',
+              'WARNING',
+              state.profile,
+              `Browser face match below threshold (score ${(score * 100).toFixed(1)}%).`
+            );
+            statusEl.textContent = `Match score too low (${(score * 100).toFixed(1)}%). Improve lighting and try again.`;
+            return;
+          }
+          closeModal();
+          onCaptured(score, vector);
+        } else {
+          closeModal();
+          onCaptured(1.0, vector);
+        }
+      };
+    }
+
+    function openChangePasswordModal() {
+      document.getElementById('modal-root').innerHTML = `
+        <div class="fixed inset-0 bg-stone-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <form id="pw-form" class="w-full max-w-sm rounded-2xl border border-saffron-200 bg-white p-6 shadow-xl space-y-3">
+            <h3 class="text-base font-bold text-saffron-900">Change Your Password</h3>
+            <div>
+              <label class="block text-xs font-medium text-stone-700 mb-1">Current Password</label>
+              <input id="pw-current" type="password" required minlength="6" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm focus:border-saffron-700 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-stone-700 mb-1">New Password (min 6 chars)</label>
+              <input id="pw-new" type="password" required minlength="6" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm focus:border-saffron-700 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-stone-700 mb-1">Confirm New Password</label>
+              <input id="pw-confirm" type="password" required minlength="6" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm focus:border-saffron-700 focus:outline-none" />
+            </div>
+            <p id="pw-err" class="text-xs text-red-700 hidden"></p>
+            <div class="pt-2 flex justify-end gap-2">
+              <button type="button" id="pw-cancel" class="rounded-lg border border-saffron-300 px-4 py-2 text-xs font-medium text-stone-700 hover:bg-saffron-50">Cancel</button>
+              <button type="submit" id="pw-save" class="rounded-lg bg-saffron-700 px-4 py-2 text-xs font-semibold text-white hover:bg-saffron-800">Update Password</button>
+            </div>
+          </form>
+        </div>`;
+      document.getElementById('pw-cancel').onclick = closeModal;
+      document.getElementById('pw-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const curr = document.getElementById('pw-current').value;
+        const next = document.getElementById('pw-new').value;
+        const conf = document.getElementById('pw-confirm').value;
+        const errEl = document.getElementById('pw-err');
+        errEl.classList.add('hidden');
+        if (next !== conf) {
+          errEl.textContent = 'New passwords do not match.';
+          errEl.classList.remove('hidden');
+          return;
+        }
+        try {
+          const cred = EmailAuthProvider.credential(auth.currentUser.email, curr);
+          await reauthenticateWithCredential(auth.currentUser, cred);
+          await updatePassword(auth.currentUser, next);
+          await updateDoc(doc(db, 'users', auth.currentUser.uid), {
+            mustChangePassword: false,
+            updatedAt: serverTimestamp()
+          });
+          if (state.profile) state.profile.mustChangePassword = false;
+          if (state.rememberMe) localStorage.setItem(STORAGE_KEYS.REMEMBER_PASS, next);
+          closeModal();
+          showToast('Password updated successfully.', 'success');
+          render();
+        } catch (err) {
+          errEl.textContent = formatFirestoreError(err);
+          errEl.classList.remove('hidden');
+        }
+      };
+    }
+
+    function openOfficeSettingsModal() {
+      const o = state.officeSettings;
+      document.getElementById('modal-root').innerHTML = `
+        <div class="fixed inset-0 bg-stone-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <form id="office-form" class="w-full max-w-md rounded-2xl border border-saffron-200 bg-white p-6 shadow-xl space-y-3">
+            <h3 class="text-base font-bold text-saffron-900">Office GPS & Geofence (settings/office)</h3>
+            <div>
+              <label class="block text-xs font-medium text-stone-700 mb-1">Office Name</label>
+              <input id="off-name" required value="${esc(o.officeName)}" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-stone-700 mb-1">Latitude</label>
+                <input id="off-lat" type="number" step="any" required value="${esc(o.latitude)}" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm font-mono" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-stone-700 mb-1">Longitude</label>
+                <input id="off-lng" type="number" step="any" required value="${esc(o.longitude)}" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm font-mono" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-stone-700 mb-1">Geofence Radius (5–500 metres)</label>
+              <input id="off-rad" type="number" min="5" max="500" required value="${esc(o.radiusMetres)}" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm font-mono" />
+            </div>
+            <div class="pt-2 flex justify-end gap-2">
+              <button type="button" id="off-cancel" class="rounded-lg border border-saffron-300 px-4 py-2 text-xs font-medium text-stone-700 hover:bg-saffron-50">Cancel</button>
+              <button type="submit" class="rounded-lg bg-saffron-700 px-4 py-2 text-xs font-semibold text-white hover:bg-saffron-800">Save Office GPS</button>
+            </div>
+          </form>
+        </div>`;
+      document.getElementById('off-cancel').onclick = closeModal;
+      document.getElementById('office-form').onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+          const officeName = document.getElementById('off-name').value.trim().slice(0, 120);
+          const latitude = Number(document.getElementById('off-lat').value);
+          const longitude = Number(document.getElementById('off-lng').value);
+          const radiusMetres = Number(document.getElementById('off-rad').value);
+          await setDoc(doc(db, 'settings', 'office'), {
+            officeName,
+            latitude,
+            longitude,
+            radiusMetres,
+            updatedBy: auth.currentUser.uid,
+            updatedAt: serverTimestamp()
+          });
+          await logSecurityEvent('OFFICE_GEOFENCE_UPDATED', 'ADMIN', null, `Updated ${officeName} geofence to ${radiusMetres}m @ ${latitude}, ${longitude}`);
+          closeModal();
+          showToast(`Updated geofence radius to ${radiusMetres}m.`, 'success');
+        } catch (err) {
+          showToast(formatFirestoreError(err), 'error');
+        }
+      };
+    }
+
+    function openRegisterEmployeeModal() {
+      document.getElementById('modal-root').innerHTML = `
+        <div class="fixed inset-0 bg-stone-900/50 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto">
+          <form id="exec-reg-form" class="w-full max-w-md rounded-2xl border border-saffron-200 bg-white p-6 shadow-xl space-y-2.5 my-8">
+            <h3 class="text-base font-bold text-saffron-900">Register Employee (Step 1 of 2)</h3>
+            <p class="text-[11px] text-stone-600">Next step captures the employee's live front-camera face signature.</p>
+            <input id="reg-name" required placeholder="Full Name *" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm" />
+            <input id="reg-code" required placeholder="Employee Code (e.g. WB-MAL-101) *" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm font-mono uppercase" />
+            <input id="reg-dept" placeholder="Department (e.g. General Administration)" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm" />
+            <input id="reg-desig" placeholder="Designation (e.g. Assistant)" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm" />
+            <input id="reg-mobile" type="tel" maxlength="20" placeholder="Mobile No. (10-digit)" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm font-mono" />
+            <input id="reg-email" type="email" required placeholder="Official Email *" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm" />
+            <input id="reg-pass" type="text" required minlength="6" value="Mal@1234" placeholder="Default Password (min 6 chars) *" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm font-mono" />
+            <label class="flex items-center gap-2 text-xs text-stone-700 pt-1">
+              <input id="reg-must-change" type="checkbox" checked class="accent-saffron-700" />
+              Prompt staff to change password on first login
+            </label>
+            <div class="pt-3 flex justify-end gap-2">
+              <button type="button" id="reg-cancel" class="rounded-lg border border-saffron-300 px-4 py-2 text-xs font-medium text-stone-700 hover:bg-saffron-50">Cancel</button>
+              <button type="submit" class="rounded-lg bg-saffron-700 px-4 py-2 text-xs font-semibold text-white hover:bg-saffron-800">Next: Capture Live Photo</button>
+            </div>
+          </form>
+        </div>`;
+      document.getElementById('reg-cancel').onclick = closeModal;
+      document.getElementById('exec-reg-form').onsubmit = (e) => {
+        e.preventDefault();
+        const draft = {
+          fullName: document.getElementById('reg-name').value.trim().slice(0, 100),
+          employeeCode: document.getElementById('reg-code').value.trim().toUpperCase().slice(0, 32),
+          department: (document.getElementById('reg-dept').value.trim() || 'General Administration').slice(0, 80),
+          designation: (document.getElementById('reg-desig').value.trim() || 'Assistant').slice(0, 80),
+          mobileNumber: document.getElementById('reg-mobile').value.replace(/[^0-9+\- ]/g, '').trim().slice(0, 20),
+          email: document.getElementById('reg-email').value.trim().toLowerCase().slice(0, 254),
+          password: document.getElementById('reg-pass').value,
+          mustChangePassword: document.getElementById('reg-must-change').checked
+        };
+        openCameraModal({
+          title: `Live Photo: ${draft.fullName}`,
+          enrollmentMode: true,
+          onCaptured: async (_, vector) => {
+            try {
+              const secName = 'SecondaryStaffRegApp';
+              const secApp = getApps().find((a) => a.name === secName) || initializeApp(firebaseConfig, secName);
+              const secAuth = getAuth(secApp);
+              const created = await createUserWithEmailAndPassword(secAuth, draft.email, draft.password);
+              const uid = created.user.uid;
+              await signOut(secAuth);
+              await setDoc(doc(db, 'users', uid), {
+                uid,
+                email: draft.email,
+                fullName: draft.fullName,
+                employeeCode: draft.employeeCode,
+                department: draft.department,
+                designation: draft.designation,
+                mobileNumber: draft.mobileNumber,
+                role: 'employee',
+                boundDeviceId: null,
+                deviceModel: null,
+                faceVector: vector,
+                faceEnrolledAtIst: getIstParts().stampIst.slice(0, 64),
+                monthlyLateCount: 0,
+                monthlyClDeducted: 0,
+                mustChangePassword: draft.mustChangePassword,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp()
+              });
+              showToast(`Registered ${draft.fullName} (${draft.employeeCode}).`, 'success');
+            } catch (err) {
+              showToast(formatFirestoreError(err), 'error');
+            }
+          }
+        });
+      };
+    }
+
+    async function openStaffDetailModal(emp) {
+      document.getElementById('modal-root').innerHTML = `
+        <div class="fixed inset-0 bg-stone-900/50 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto">
+          <div class="w-full max-w-2xl rounded-2xl border border-saffron-200 bg-white p-6 shadow-xl my-8">
+            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-saffron-200 pb-3">
+              <div>
+                <h3 class="text-lg font-bold text-saffron-900">${esc(emp.fullName)}</h3>
+                <p class="text-xs text-stone-600 font-mono">${esc(emp.employeeCode)} · ${esc(emp.designation || '—')} · ${esc(emp.department || '—')}</p>
+                <p class="text-[11px] text-stone-500 font-mono mt-0.5">Mobile: ${esc(emp.mobileNumber || '—')} · Email: ${esc(emp.email)} · Phone: ${esc(emp.deviceModel || 'Unbound')}</p>
+              </div>
+              <button id="detail-pdf-btn" disabled class="rounded-lg bg-saffron-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-saffron-800 disabled:opacity-50">Download Staff PDF</button>
+            </div>
+            <div id="detail-body" class="mt-4 max-h-80 overflow-y-auto text-xs text-stone-600 py-4 text-center">Loading arrival & exit records...</div>
+            <div class="mt-4 flex justify-end border-t border-saffron-100 pt-3">
+              <button id="detail-close" class="rounded-lg border border-saffron-300 px-4 py-2 text-xs font-medium text-stone-700 hover:bg-saffron-50">Close</button>
+            </div>
+          </div>
+        </div>`;
+      document.getElementById('detail-close').onclick = closeModal;
+      try {
+        const snap = await getDocs(query(collection(db, 'attendance'), where('uid', '==', emp.uid), limit(90)));
+        const records = snap.docs
+          .map((d) => ({ recordId: d.id, ...d.data() }))
+          .sort((a, b) => (b.dateIst || '').localeCompare(a.dateIst || ''));
+        const bodyEl = document.getElementById('detail-body');
+        if (!bodyEl) return;
+        if (records.length === 0) {
+          bodyEl.innerHTML = `<p class="py-6 text-stone-500">No arrival/exit punches logged yet for this employee.</p>`;
+        } else {
+          bodyEl.innerHTML = `<table class="w-full text-left border-collapse text-xs">
+            <thead><tr class="bg-saffron-50 border-b border-saffron-200 text-saffron-900">
+              <th class="p-2">Date</th><th class="p-2">Arrival</th><th class="p-2">Exit</th><th class="p-2">Dist.</th><th class="p-2">Status</th>
+            </tr></thead>
+            <tbody class="divide-y divide-saffron-100">${records.map((r) => `
+              <tr>
+                <td class="p-2 font-mono">${esc(r.dateIst)}</td>
+                <td class="p-2 font-mono text-emerald-800">${esc(r.checkInTimeIst || formatTimeIst(r.checkInTimestamp))}</td>
+                <td class="p-2 font-mono text-saffron-800">${esc(r.checkOutTimeIst || formatTimeIst(r.checkOutTimestamp))}</td>
+                <td class="p-2 font-mono">${r.checkInDistance != null ? Number(r.checkInDistance).toFixed(1) + 'm' : '—'}</td>
+                <td class="p-2">${esc(r.status || '—')}</td>
+              </tr>`).join('')}</tbody></table>`;
+        }
+        const pdfBtn = document.getElementById('detail-pdf-btn');
+        if (pdfBtn) {
+          pdfBtn.disabled = false;
+          pdfBtn.onclick = () => exportSingleStaffPdf(emp, records);
+        }
+      } catch (err) {
+        const bodyEl = document.getElementById('detail-body');
+        if (bodyEl) bodyEl.innerHTML = `<p class="text-red-700">${esc(formatFirestoreError(err))}</p>`;
+      }
+    }
+
+    function openManageOfficersModal() {
+      if (!state.isPrimaryAdmin) return;
+      document.getElementById('modal-root').innerHTML = `
+        <div class="fixed inset-0 bg-stone-900/50 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto">
+          <div class="w-full max-w-lg rounded-2xl border border-saffron-200 bg-white p-6 shadow-xl my-8 space-y-4">
+            <h3 class="text-base font-bold text-saffron-900">Manage Executive Officers</h3>
+            <form id="invite-form" class="space-y-2 border-b border-saffron-100 pb-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input id="inv-name" required placeholder="Full Name" class="rounded-lg border border-saffron-300 px-3 py-2 text-xs" />
+                <input id="inv-email" type="email" required placeholder="Google Email *" class="rounded-lg border border-saffron-300 px-3 py-2 text-xs" />
+                <input id="inv-desig" placeholder="Designation" class="rounded-lg border border-saffron-300 px-3 py-2 text-xs" />
+                <input id="inv-dept" placeholder="Department" class="rounded-lg border border-saffron-300 px-3 py-2 text-xs" />
+              </div>
+              <button type="submit" class="w-full rounded-lg bg-saffron-700 px-3 py-2 text-xs font-semibold text-white hover:bg-saffron-800">Authorize Executive Officer Email</button>
+            </form>
+            <div class="space-y-2 max-h-56 overflow-y-auto">
+              ${state.adminInvites.length === 0 ? '<p class="text-xs text-stone-500">No invited Executive Officers yet.</p>' : state.adminInvites.map((inv) => `
+                <div class="flex items-center justify-between gap-2 rounded-lg border border-saffron-200 bg-saffron-50/70 px-3 py-2 text-xs">
+                  <div>
+                    <div class="font-semibold text-stone-900">${esc(inv.fullName || 'Executive Officer')}</div>
+                    <div class="font-mono text-[11px] text-stone-600">${esc(inv.email)}</div>
+                  </div>
+                  <button data-revoke="${esc(inv.email)}" class="rounded-md bg-red-50 border border-red-200 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100">Revoke</button>
+                </div>`).join('')}
+            </div>
+            <div class="flex justify-end">
+              <button id="inv-close" class="rounded-lg border border-saffron-300 px-4 py-2 text-xs font-medium text-stone-700 hover:bg-saffron-50">Close</button>
+            </div>
+          </div>
+        </div>`;
+      document.getElementById('inv-close').onclick = closeModal;
+      document.getElementById('invite-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const email = document.getElementById('inv-email').value.trim().toLowerCase();
+        const fullName = document.getElementById('inv-name').value.trim().slice(0, 100);
+        const designation = (document.getElementById('inv-desig').value.trim() || 'Executive Officer').slice(0, 80);
+        const department = (document.getElementById('inv-dept').value.trim() || 'Executive Administration').slice(0, 80);
+        try {
+          await setDoc(doc(db, 'admin_invites', email), {
+            email,
+            fullName,
+            designation,
+            department,
+            grantedBy: auth.currentUser.uid,
+            createdAt: serverTimestamp()
+          });
+          await logSecurityEvent('EXECUTIVE_OFFICER_CREATED', 'ADMIN', { fullName, employeeCode: 'ADMIN/EO' }, `Authorized Executive Officer ${email}`);
+          showToast(`Authorized ${email} as Executive Officer.`, 'success');
+          openManageOfficersModal();
+        } catch (err) {
+          showToast(formatFirestoreError(err), 'error');
+        }
+      };
+      document.querySelectorAll('[data-revoke]').forEach((btn) => {
+        btn.onclick = async () => {
+          const email = btn.getAttribute('data-revoke');
+          try {
+            await deleteDoc(doc(db, 'admin_invites', email));
+            await logSecurityEvent('EXECUTIVE_OFFICER_REVOKED', 'ADMIN', { fullName: email, employeeCode: 'ADMIN/EO' }, `Revoked Executive Officer ${email}`);
+            showToast(`Revoked ${email}.`, 'success');
+            openManageOfficersModal();
+          } catch (err) {
+            showToast(formatFirestoreError(err), 'error');
+          }
+        };
+      });
+    }
+
+    // =========================================================================
+    // 8. SCREEN RENDERERS
+    // =========================================================================
+    function renderSetupBanner() {
+      if (!IS_CONFIG_PLACEHOLDER) return '';
+      return `
+        <div class="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
+          <div class="font-bold">Setup Required — Paste Your Firebase Web App Keys</div>
+          <p class="mt-1 leading-relaxed">Open this <code class="font-mono font-semibold">index.html</code> file and replace the placeholder values inside <code class="font-mono font-semibold">firebaseConfig</code> at the top of the script with your Firebase Console Web App credentials before signing in.</p>
+        </div>`;
+    }
+
+    function renderLoginScreen() {
+      const deviceModel = getDeviceModel();
+      const deviceIdPrefix = getDeviceId().slice(0, 12);
+      return `
+        <div class="flex-1 flex items-center justify-center p-4 sm:p-6">
+          <div class="w-full max-w-md rounded-2xl border border-saffron-200 bg-white/95 p-6 sm:p-7 shadow-sm backdrop-blur-[1px]">
+            ${renderSetupBanner()}
+            <div class="flex flex-col items-center text-center">
+              <div class="w-20 h-20 rounded-xl border border-saffron-200 bg-white p-1.5 shadow-xs">${CREST_SVG}</div>
+              <h1 class="mt-3 text-xl font-extrabold tracking-tight text-saffron-900">Staff Attendance, Mal Municipality</h1>
+              <p class="mt-0.5 text-xs text-stone-600">Office of the Mal Municipality, Mal, Jalpaiguri</p>
+              <p class="mt-0.5 text-xs font-bold text-saffron-700">মাল পৌরসভা - ১৯৮৯</p>
+            </div>
+
+            <div class="mt-4 rounded-xl border border-saffron-200 bg-saffron-50/90 p-3 text-xs">
+              <div class="font-semibold text-saffron-900">Device Identity Lock</div>
+              <div class="mt-0.5 text-stone-700">Device: ${esc(deviceModel)}</div>
+              <div class="font-mono text-[11px] text-stone-500">Binding ID: ${esc(deviceIdPrefix)}...</div>
+            </div>
+
+            <form id="login-form" class="mt-4 space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-saffron-900 mb-1">Official Email</label>
+                <input id="login-email" type="email" required value="${esc(state.loginEmail)}" placeholder="name@municipality.gov.in"
+                  class="w-full rounded-lg border border-saffron-300 bg-white px-3 py-2.5 text-sm focus:border-saffron-700 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-saffron-900 mb-1">Password</label>
+                <div class="relative">
+                  <input id="login-password" type="${state.showLoginPass ? 'text' : 'password'}" required value="${esc(state.loginPassword)}" placeholder="Enter your password"
+                    class="w-full rounded-lg border border-saffron-300 bg-white px-3 py-2.5 pr-11 text-sm focus:border-saffron-700 focus:outline-none" />
+                  <button type="button" id="toggle-login-pass" aria-label="Toggle password visibility"
+                    class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-saffron-800 px-1.5 py-0.5 rounded hover:bg-saffron-100">
+                    ${state.showLoginPass ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+              </div>
+              <label class="flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
+                <input id="login-remember" type="checkbox" ${state.rememberMe ? 'checked' : ''} class="h-4 w-4 accent-saffron-700" />
+                Remember me (save Email &amp; Password)
+              </label>
+
+              ${state.loginError ? `<div class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">${esc(state.loginError)}</div>` : ''}
+
+              <button type="submit" ${state.loginBusy || IS_CONFIG_PLACEHOLDER ? 'disabled' : ''}
+                class="w-full rounded-lg bg-saffron-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-saffron-800 disabled:opacity-50 transition-colors">
+                ${state.loginBusy ? 'Signing In...' : 'Sign In & Verify Device'}
+              </button>
+            </form>
+
+            <div class="mt-3 space-y-2">
+              <button type="button" id="google-login-btn" ${IS_CONFIG_PLACEHOLDER ? 'disabled' : ''}
+                class="w-full flex items-center justify-center gap-2.5 rounded-lg border border-saffron-300 bg-white px-4 py-2.5 text-xs font-semibold text-saffron-900 hover:bg-saffron-50 disabled:opacity-50">
+                <span>Sign In with Google (Admin / Executive Officer)</span>
+              </button>
+              <button type="button" id="open-register-btn" ${IS_CONFIG_PLACEHOLDER ? 'disabled' : ''}
+                class="w-full rounded-lg border border-saffron-700/40 bg-saffron-50 px-4 py-2.5 text-xs font-semibold text-saffron-900 hover:bg-saffron-100 disabled:opacity-50">
+                Register as New Employee
+              </button>
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                <button type="button" id="forgot-pass-btn" class="font-medium text-saffron-800 hover:underline">Forgot / Set Password</button>
+                <button type="button" id="login-apk-btn" class="font-medium text-emerald-800 hover:underline">Download Android APK</button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function renderRegisterScreen() {
+      return `
+        <header class="sticky top-0 z-20 flex items-center gap-3 border-b border-saffron-200 bg-saffron-100/95 px-4 py-3 backdrop-blur-xs">
+          <button id="reg-back-btn" class="rounded-lg border border-saffron-300 bg-white px-3 py-1.5 text-xs font-semibold text-saffron-900 hover:bg-saffron-50">&larr; Back</button>
+          <span class="text-sm font-bold text-saffron-900">Employee Self-Registration</span>
+        </header>
+        <div class="flex-1 flex items-center justify-center p-4">
+          <form id="self-reg-form" class="w-full max-w-md rounded-2xl border border-saffron-200 bg-white/95 p-6 shadow-sm space-y-3">
+            <div class="flex flex-col items-center text-center">
+              <div class="w-16 h-16">${CREST_SVG}</div>
+              <h2 class="mt-2 text-lg font-bold text-saffron-900">Register Your Staff Account</h2>
+              <p class="text-xs text-stone-600">Step 1: Enter official details. Step 2: Capture live face photo &amp; bind this device.</p>
+            </div>
+            <input id="sreg-name" required placeholder="Full Name *" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm" />
+            <input id="sreg-code" required placeholder="Employee Code *" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm font-mono uppercase" />
+            <input id="sreg-dept" placeholder="Department (e.g. General Administration)" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm" />
+            <input id="sreg-desig" placeholder="Designation (e.g. Assistant)" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm" />
+            <input id="sreg-mobile" type="tel" maxlength="20" placeholder="Mobile No. (10-digit)" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm font-mono" />
+            <input id="sreg-email" type="email" required placeholder="Official Email *" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm" />
+            <input id="sreg-pass" type="password" required minlength="6" placeholder="Password (min 6 chars) *" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm" />
+            <input id="sreg-pass2" type="password" required minlength="6" placeholder="Confirm Password *" class="w-full rounded-lg border border-saffron-300 px-3 py-2 text-sm" />
+            <div class="rounded-lg border border-saffron-200 bg-saffron-50 px-3 py-2 text-[11px] font-mono text-stone-700">
+              Device to bind: ${esc(getDeviceModel())} (${esc(getDeviceId().slice(0, 12))}...)
+            </div>
+            <p id="sreg-error" class="text-xs text-red-700 hidden"></p>
+            <button type="submit" class="w-full rounded-lg bg-saffron-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-saffron-800">Next: Capture Live Photo &amp; Register</button>
+          </form>
+        </div>`;
+    }
+
+    function tileButton({ id, title, subtitle, bg, text, icon, disabled = false }) {
+      return `
+        <button type="button" id="${id}" ${disabled ? 'disabled' : ''}
+          class="flex flex-col items-center justify-center rounded-2xl border border-saffron-200 bg-white/95 p-4 h-32 shadow-xs hover:bg-saffron-50 transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed">
+          <span class="flex h-11 w-11 items-center justify-center rounded-xl text-xl ${bg} ${text}">${icon}</span>
+          <span class="mt-2 text-sm font-bold text-stone-900 leading-tight">${esc(title)}</span>
+          <span class="mt-0.5 text-[11px] text-stone-500 text-center truncate w-full">${esc(subtitle)}</span>
+        </button>`;
+    }
+
+    function renderEmployeeScreen() {
+      const p = state.profile || {};
+      const todayIst = getTodayIst();
+      const monthPrefix = todayIst.slice(0, 7);
+      const monthLabel = getMonthLabelIst(todayIst);
+      const todayRec = state.empRecords.find((r) => r.dateIst === todayIst);
+      const checkInTxt = todayRec?.checkInTimeIst || (todayRec?.checkInTimestamp ? formatTimeIst(todayRec.checkInTimestamp) : '--:--');
+      const checkOutTxt = todayRec?.checkOutTimeIst || (todayRec?.checkOutTimestamp ? formatTimeIst(todayRec.checkOutTimestamp) : '--:--');
+      const onTimeCnt = state.empRecords.filter((r) => r.checkInStatus === STATUS_ON_TIME).length;
+      const lateCnt = state.empRecords.filter((r) => r.checkInStatus === STATUS_LATE).length;
+      const canPunch = !state.gpsBusy && state.geofence?.isAllowed && Boolean(p.faceVector);
+
+      let bodyHtml = '';
+      if (state.empTab === 'HOME') {
+        bodyHtml = `
+          <div class="rounded-2xl border border-saffron-200 bg-white/95 p-4 shadow-xs">
+            <div class="text-lg font-extrabold text-saffron-900">${esc(p.fullName)}</div>
+            <div class="text-xs text-stone-600">${esc(p.employeeCode)} · ${esc(p.designation || 'Staff')} · ${esc(p.department || 'General')}</div>
+            <div class="mt-1 font-mono text-[11px] text-stone-500">Bound: ${esc(p.deviceModel || 'Pending')}${p.mobileNumber ? ' · Mob: ' + esc(p.mobileNumber) : ''}</div>
+          </div>
+
+          <div class="rounded-2xl border border-saffron-200 bg-saffron-100/80 p-4">
+            <div class="flex items-center justify-between text-xs font-bold text-saffron-900">
+              <span>Today · ${esc(todayIst)}</span>
+              <span class="${todayRec?.checkInStatus === STATUS_ON_TIME ? 'text-emerald-700' : 'text-saffron-700'}">${esc(todayRec?.status || 'Not Checked In')}</span>
+            </div>
+            <div class="mt-3 grid grid-cols-2 gap-3">
+              <div class="rounded-xl bg-white p-3 text-center border border-saffron-200">
+                <div class="text-[11px] font-medium text-stone-500">Check-In (IST)</div>
+                <div class="mt-0.5 font-mono text-lg font-extrabold text-emerald-700">${esc(checkInTxt)}</div>
+              </div>
+              <div class="rounded-xl bg-white p-3 text-center border border-saffron-200">
+                <div class="text-[11px] font-medium text-stone-500">Check-Out (IST)</div>
+                <div class="mt-0.5 font-mono text-lg font-extrabold text-saffron-700">${esc(checkOutTxt)}</div>
+              </div>
+            </div>
+          </div>
+
+          ${p.mustChangePassword ? `
+            <div class="flex items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs">
+              <div><div class="font-bold text-amber-950">Default Password Active</div><div class="text-amber-800">Change it now to secure your account.</div></div>
+              <button id="banner-change-pw" class="rounded-lg bg-amber-700 px-3 py-1.5 font-semibold text-white">Change</button>
+            </div>` : ''}
+
+          ${!p.faceVector ? `<div class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-900">Face enrollment pending. Contact your Executive Officer to enroll your live photo before punching attendance.</div>` : ''}
+          ${state.geofence && !state.geofence.isAllowed ? `<div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">${esc(state.geofence.blockReason)}</div>` : ''}
+
+          <div class="text-sm font-bold text-saffron-900 pt-1">Quick Menu</div>
+          <div class="grid grid-cols-2 gap-3">
+            ${tileButton({ id: 'emp-tile-in', title: 'Check-In', subtitle: todayRec?.checkInTimestamp ? 'In: ' + checkInTxt : (canPunch ? 'Tap to punch in' : 'Move near office'), bg: 'bg-emerald-100', text: 'text-emerald-700', icon: '&#x21E5;', disabled: !canPunch })}
+            ${tileButton({ id: 'emp-tile-out', title: 'Check-Out', subtitle: todayRec?.checkOutTimestamp ? 'Out: ' + checkOutTxt : (canPunch ? 'Tap to punch out' : 'Move near office'), bg: 'bg-saffron-100', text: 'text-saffron-700', icon: '&#x21E4;', disabled: !canPunch })}
+            ${tileButton({ id: 'emp-tile-today', title: 'Daily Status', subtitle: state.geofence && Number.isFinite(state.geofence.distanceMetres) ? `GPS: ${Math.round(state.geofence.distanceMetres)}m away` : 'Tap to check GPS', bg: 'bg-blue-100', text: 'text-blue-700', icon: '&#x23F1;' })}
+            ${tileButton({ id: 'emp-tile-monthly', title: 'Monthly Report', subtitle: `${state.empRecords.length} days logged`, bg: 'bg-amber-100', text: 'text-amber-700', icon: '&#x1F4C5;' })}
+            ${tileButton({ id: 'emp-tile-pdf', title: 'Download PDF', subtitle: `${monthLabel} Report`, bg: 'bg-red-100', text: 'text-red-700', icon: '&#x1F4C4;' })}
+            ${tileButton({ id: 'emp-tile-pw', title: 'Change Password', subtitle: 'Security settings', bg: 'bg-indigo-100', text: 'text-indigo-700', icon: '&#x1F511;' })}
+            ${tileButton({ id: 'emp-tile-apk', title: 'Download APK', subtitle: 'Latest app update', bg: 'bg-emerald-100', text: 'text-emerald-800', icon: '&#x2B07;' })}
+            ${tileButton({ id: 'emp-tile-logout', title: 'Sign Out', subtitle: 'Exit safely', bg: 'bg-stone-100', text: 'text-stone-700', icon: '&#x23FB;' })}
+          </div>
+
+          <div class="grid grid-cols-3 gap-2">
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[11px] text-stone-500">On-Time</div><div class="text-xl font-extrabold text-emerald-700">${onTimeCnt}</div></div>
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[11px] text-stone-500">Late</div><div class="text-xl font-extrabold text-amber-700">${lateCnt}</div></div>
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[11px] text-stone-500">CL Ded.</div><div class="text-xl font-extrabold text-red-700">${p.monthlyClDeducted || 0}</div></div>
+          </div>`;
+      } else if (state.empTab === 'TODAY') {
+        bodyHtml = `
+          <div class="rounded-2xl border border-saffron-200 bg-white/95 p-5 space-y-3 shadow-xs">
+            <div class="flex items-center justify-between">
+              <h2 class="text-base font-bold text-saffron-900">Office Geofence Check</h2>
+              <button id="emp-refresh-gps" class="rounded-lg border border-saffron-300 bg-saffron-50 px-3 py-1.5 text-xs font-semibold text-saffron-900 hover:bg-saffron-100">${state.gpsBusy ? 'Checking...' : 'Refresh GPS'}</button>
+            </div>
+            <div class="text-xs text-stone-600">${esc(state.officeSettings.officeName)}</div>
+            <div class="rounded-xl border border-saffron-200 bg-saffron-50 p-3 font-mono text-xs space-y-1">
+              <div>Office: ${state.officeSettings.latitude.toFixed(6)}, ${state.officeSettings.longitude.toFixed(6)} (${Math.round(state.officeSettings.radiusMetres)}m radius)</div>
+              <div>Your Dist.: ${state.geofence && Number.isFinite(state.geofence.distanceMetres) ? state.geofence.distanceMetres.toFixed(1) + ' m' : 'Pending'}</div>
+              <div class="${state.geofence?.isAllowed ? 'text-emerald-700 font-bold' : 'text-red-700 font-bold'}">${state.geofence?.isAllowed ? 'INSIDE GEOFENCE — Ready to punch' : esc(state.geofence?.blockReason || 'Tap Refresh GPS to check location')}</div>
+            </div>
+            <div class="grid grid-cols-2 gap-3 pt-1">
+              <button id="today-btn-in" ${!canPunch ? 'disabled' : ''} class="rounded-xl bg-emerald-700 px-4 py-3 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-45">Check-In</button>
+              <button id="today-btn-out" ${!canPunch ? 'disabled' : ''} class="rounded-xl bg-saffron-700 px-4 py-3 text-xs font-bold text-white hover:bg-saffron-800 disabled:opacity-45">Check-Out</button>
+            </div>
+          </div>
+          <div class="rounded-2xl border border-saffron-200 bg-white/95 p-4 text-xs space-y-1 shadow-xs">
+            <div class="font-bold text-saffron-900">Today's Log (${esc(todayIst)})</div>
+            <div class="font-mono">Arrival: ${esc(checkInTxt)} · Exit: ${esc(checkOutTxt)}</div>
+            <div>Status: <strong>${esc(todayRec?.status || 'Not Checked In')}</strong></div>
+          </div>`;
+      } else {
+        const monthRecs = state.empRecords.filter((r) => (r.dateIst || '').startsWith(monthPrefix));
+        bodyHtml = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-base font-bold text-saffron-900">My Attendance — ${esc(monthLabel)}</h2>
+            <button id="monthly-dl-pdf" class="rounded-lg bg-saffron-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-saffron-800">Download Monthly PDF</button>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[11px] text-stone-500">On-Time</div><div class="text-xl font-extrabold text-emerald-700">${onTimeCnt}</div></div>
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[11px] text-stone-500">Late</div><div class="text-xl font-extrabold text-amber-700">${lateCnt}</div></div>
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[11px] text-stone-500">CL Ded.</div><div class="text-xl font-extrabold text-red-700">${Math.floor(lateCnt / 3)}</div></div>
+          </div>
+          <div class="space-y-2">
+            ${monthRecs.length === 0 ? `<div class="rounded-xl border border-saffron-200 bg-white p-6 text-center text-xs text-stone-500">No attendance punches recorded yet for ${esc(monthLabel)}.</div>` : monthRecs.map((r) => `
+              <div class="rounded-xl border border-saffron-200 bg-white p-3.5 text-xs">
+                <div class="flex justify-between font-bold">
+                  <span class="font-mono text-saffron-900">${esc(r.dateIst)}</span>
+                  <span>${esc(r.status)}</span>
+                </div>
+                <div class="mt-1 font-mono text-stone-600">In: ${esc(r.checkInTimeIst || formatTimeIst(r.checkInTimestamp))} · Out: ${esc(r.checkOutTimeIst || formatTimeIst(r.checkOutTimestamp))} · Dist: ${r.checkInDistance != null ? Number(r.checkInDistance).toFixed(1) + 'm' : '—'}</div>
+              </div>`).join('')}
+          </div>`;
+      }
+
+      return `
+        <header class="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-saffron-200 bg-saffron-100/95 px-4 py-3 backdrop-blur-xs">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-8 h-8 shrink-0">${CREST_SVG}</div>
+            <span class="text-sm font-bold text-saffron-900 truncate">Staff Attendance</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="hdr-refresh-gps" class="rounded-lg border border-saffron-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-saffron-900 hover:bg-saffron-50">GPS</button>
+            <button id="hdr-signout" class="rounded-lg border border-saffron-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 hover:bg-saffron-50">Sign Out</button>
+          </div>
+        </header>
+        <main class="flex-1 w-full max-w-2xl mx-auto p-4 pb-24 space-y-3">${bodyHtml}</main>
+        <nav class="fixed bottom-0 left-0 right-0 z-20 border-t border-saffron-200 bg-saffron-100/95 backdrop-blur-xs">
+          <div class="max-w-2xl mx-auto grid grid-cols-3 text-xs font-semibold">
+            ${[['HOME', 'Home'], ['TODAY', 'Today'], ['MONTHLY', 'Monthly PDF']].map(([k, lbl]) => `
+              <button data-emp-tab="${k}" class="py-3 ${state.empTab === k ? 'text-saffron-900 border-t-2 border-saffron-700 bg-white/60' : 'text-stone-600'}">${lbl}</button>`).join('')}
+          </div>
+        </nav>`;
+    }
+
+    function computeTrendSummaries(employees, records) {
+      const byUid = new Map();
+      for (const r of records) {
+        if (!byUid.has(r.uid)) byUid.set(r.uid, []);
+        byUid.get(r.uid).push(r);
+      }
+      return employees.map((emp) => {
+        const recs = byUid.get(emp.uid) || [];
+        const onTimeDays = recs.filter((r) => r.checkInStatus === STATUS_ON_TIME).length;
+        const lateArrivals = recs.filter((r) => r.checkInStatus === STATUS_LATE).length;
+        const earlyDepartures = recs.filter((r) => r.earlyDeparture).length;
+        const overrideCl = recs.filter((r) => r.status === STATUS_ABSENT_CL).length;
+        return {
+          employee: emp,
+          onTimeDays,
+          lateArrivals,
+          earlyDepartures,
+          clDeducted: Math.floor(lateArrivals / 3) + overrideCl
+        };
+      });
+    }
+
+    function renderExecutiveScreen() {
+      const todayIst = getTodayIst();
+      const editAllowed = canEditApp();
+      const recByUid = new Map(state.todayRecords.map((r) => [r.uid, r]));
+      const total = state.employees.length;
+      const enrolled = state.employees.filter((e) => e.faceVector);
+      const onTime = state.todayRecords.filter((r) => r.checkInStatus === STATUS_ON_TIME).length;
+      const late = state.todayRecords.filter((r) => r.checkInStatus === STATUS_LATE).length;
+      const absent = Math.max(0, total - onTime - late);
+
+      const lockBanner = !editAllowed
+        ? `<div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">App edits are locked by the Administrator (<span class="font-mono font-semibold">${PRIMARY_ADMIN_EMAIL}</span>). Monitoring, staff details, PDF/CSV exports, and APK download remain active.</div>`
+        : '';
+
+      let mainHtml = '';
+      if (state.execTab === 'HOME') {
+        mainHtml = `
+          <div class="rounded-2xl border border-saffron-200 bg-white/95 p-4 shadow-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="text-lg font-extrabold text-saffron-900">${esc(state.profile?.fullName || 'Executive Officer')}</div>
+                <div class="text-xs text-stone-600">${esc(state.profile?.designation || 'Executive Officer')} · Mal Municipality</div>
+                <div class="mt-1 font-mono text-[11px] text-stone-500">IST: ${esc(todayIst)} · Geofence: ${Math.round(state.officeSettings.radiusMetres)}m</div>
+              </div>
+              ${state.isPrimaryAdmin ? `
+                <button id="exec-toggle-lock" class="rounded-lg px-3 py-2 text-xs font-semibold text-white ${state.appLocked ? 'bg-emerald-700 hover:bg-emerald-800' : 'bg-amber-700 hover:bg-amber-800'}">
+                  ${state.appLocked ? 'Unlock App Edits' : 'Lock App Edits'}
+                </button>` : ''}
+            </div>
+          </div>
+          ${lockBanner}
+          <div class="grid grid-cols-4 gap-2">
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[10px] text-stone-500">Total</div><div class="text-xl font-extrabold text-saffron-900">${total}</div></div>
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[10px] text-stone-500">On-Time</div><div class="text-xl font-extrabold text-emerald-700">${onTime}</div></div>
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[10px] text-stone-500">Late</div><div class="text-xl font-extrabold text-amber-700">${late}</div></div>
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[10px] text-stone-500">Absent</div><div class="text-xl font-extrabold text-red-700">${absent}</div></div>
+          </div>
+          <div class="text-sm font-bold text-saffron-900">Quick Menu</div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            ${tileButton({ id: 'xt-monitor', title: 'Staff Monitor', subtitle: 'Live check-ins & GPS', bg: 'bg-saffron-100', text: 'text-saffron-700', icon: '&#x1F4CA;' })}
+            ${tileButton({ id: 'xt-staff', title: 'Employee List', subtitle: `${total} staff · Single PDF`, bg: 'bg-blue-100', text: 'text-blue-700', icon: '&#x1F465;' })}
+            ${tileButton({ id: 'xt-trends', title: 'Monthly Report', subtitle: 'Trends & CL ledger', bg: 'bg-amber-100', text: 'text-amber-700', icon: '&#x1F4C8;' })}
+            ${tileButton({ id: 'xt-register', title: 'Register Staff', subtitle: editAllowed ? 'Add employee & photo' : 'Locked by Admin', bg: editAllowed ? 'bg-emerald-100' : 'bg-stone-200', text: editAllowed ? 'text-emerald-700' : 'text-stone-500', icon: '&#x2795;', disabled: !editAllowed })}
+            ${tileButton({ id: 'xt-pdf', title: 'All Staff PDF', subtitle: 'Directory register', bg: 'bg-red-100', text: 'text-red-700', icon: '&#x1F4C4;' })}
+            ${tileButton({ id: 'xt-apk', title: 'Download APK', subtitle: 'Latest app update', bg: 'bg-emerald-100', text: 'text-emerald-800', icon: '&#x2B07;' })}
+            ${tileButton({ id: 'xt-audit', title: 'Security Audit', subtitle: 'Alerts & logs', bg: 'bg-indigo-100', text: 'text-indigo-700', icon: '&#x1F6E1;' })}
+            ${tileButton({ id: 'xt-gps', title: 'Office GPS', subtitle: editAllowed ? `${Math.round(state.officeSettings.radiusMetres)}m geofence` : 'Locked by Admin', bg: editAllowed ? 'bg-purple-100' : 'bg-stone-200', text: editAllowed ? 'text-purple-700' : 'text-stone-500', icon: '&#x1F4CD;', disabled: !editAllowed })}
+          </div>
+          ${state.isPrimaryAdmin ? `
+            <button id="xt-officers" class="w-full rounded-xl border border-saffron-300 bg-white px-4 py-3 text-xs font-bold text-saffron-900 hover:bg-saffron-50">
+              Manage Executive Officer Logins (${state.adminInvites.length} invited)
+            </button>` : ''}`;
+      } else if (state.execTab === 'MONITOR') {
+        const q = state.monitorSearch.trim().toLowerCase();
+        const filtered = state.employees.filter((e) => {
+          const r = recByUid.get(e.uid);
+          const matchQ = !q || (e.fullName || '').toLowerCase().includes(q) || (e.employeeCode || '').toLowerCase().includes(q) || (e.department || '').toLowerCase().includes(q) || (e.mobileNumber || '').toLowerCase().includes(q);
+          if (!matchQ) return false;
+          if (state.monitorFilter === 'ON_TIME') return r?.checkInStatus === STATUS_ON_TIME;
+          if (state.monitorFilter === 'LATE') return r?.checkInStatus === STATUS_LATE;
+          if (state.monitorFilter === 'EARLY') return Boolean(r?.earlyDeparture);
+          if (state.monitorFilter === 'ABSENT') return !r || r.checkInStatus === STATUS_ABSENT_CUTOFF;
+          return true;
+        });
+        mainHtml = `
+          ${lockBanner}
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-base font-bold text-saffron-900">Live Attendance Monitor (${esc(todayIst)})</h2>
+            <button id="mon-csv-btn" class="rounded-lg border border-saffron-300 bg-white px-3 py-1.5 text-xs font-semibold text-saffron-900 hover:bg-saffron-50">Export Daily CSV</button>
+          </div>
+          <input id="mon-search" value="${esc(state.monitorSearch)}" placeholder="Search name, code, dept, or mobile..." class="w-full rounded-lg border border-saffron-300 bg-white px-3 py-2 text-sm" />
+          <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+            ${[['ALL', 'All'], ['ON_TIME', 'On-Time'], ['LATE', 'Late'], ['ABSENT', 'Absent'], ['EARLY', 'Early Dep.']].map(([k, lbl]) => `
+              <button data-mon-filter="${k}" class="px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${state.monitorFilter === k ? 'bg-saffron-700 text-white' : 'bg-white border border-saffron-200 text-stone-700'}">${lbl}</button>`).join('')}
+          </div>
+          <div class="space-y-2.5">
+            ${filtered.length === 0 ? `<div class="rounded-xl border border-saffron-200 bg-white p-6 text-center text-xs text-stone-500">No employees match the current filter.</div>` : filtered.map((e) => {
+              const r = recByUid.get(e.uid);
+              return `
+                <div class="rounded-xl border border-saffron-200 bg-white p-4 text-xs space-y-2 shadow-xs">
+                  <div class="flex justify-between gap-2">
+                    <div>
+                      <div class="text-sm font-bold text-stone-900">${esc(e.fullName)}</div>
+                      <div class="text-stone-600">${esc(e.employeeCode)} · ${esc(e.department || 'General')} · Mob: <span class="font-mono">${esc(e.mobileNumber || '—')}</span></div>
+                    </div>
+                    <span class="font-semibold text-right ${r?.checkInStatus === STATUS_ON_TIME ? 'text-emerald-700' : r?.checkInStatus === STATUS_LATE ? 'text-amber-700' : 'text-stone-500'}">${esc(r?.status || 'Not Checked In')}</span>
+                  </div>
+                  <div class="font-mono text-[11px] text-stone-600 border-t border-saffron-100 pt-2">
+                    In: ${esc(r?.checkInTimeIst || formatTimeIst(r?.checkInTimestamp))} (${r?.checkInDistance != null ? Number(r.checkInDistance).toFixed(1) + 'm' : '—'}) · Out: ${esc(r?.checkOutTimeIst || formatTimeIst(r?.checkOutTimestamp))} · Phone: ${esc(e.deviceModel || 'Unbound')}
+                  </div>
+                  <div class="flex flex-wrap gap-2 pt-1">
+                    <button data-detail="${esc(e.uid)}" class="flex-1 min-w-[140px] rounded-lg border border-saffron-300 bg-saffron-50 px-3 py-1.5 font-semibold text-saffron-900 hover:bg-saffron-100">Arrival/Exit &amp; PDF</button>
+                    <button data-enroll="${esc(e.uid)}" ${!editAllowed ? 'disabled' : ''} class="rounded-lg border border-saffron-300 bg-white px-3 py-1.5 font-medium text-stone-700 hover:bg-saffron-50 disabled:opacity-40">${e.faceVector ? 'Re-Enroll' : 'Enroll Face'}</button>
+                    <button data-reset="${esc(e.uid)}" ${!editAllowed || !e.boundDeviceId ? 'disabled' : ''} class="rounded-lg border border-saffron-300 bg-white px-3 py-1.5 font-medium text-stone-700 hover:bg-saffron-50 disabled:opacity-40">Reset Device</button>
+                    ${editAllowed ? `<button data-delete="${esc(e.uid)}" class="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 font-medium text-red-700 hover:bg-red-100">Delete</button>` : ''}
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>`;
+      } else if (state.execTab === 'EMPLOYEES') {
+        const base = state.dirFilter === 'ENROLLED' ? enrolled : state.employees;
+        const q = state.dirSearch.trim().toLowerCase();
+        const list = base.filter((e) => !q || (e.fullName || '').toLowerCase().includes(q) || (e.employeeCode || '').toLowerCase().includes(q) || (e.mobileNumber || '').toLowerCase().includes(q) || (e.email || '').toLowerCase().includes(q));
+        mainHtml = `
+          <div class="grid grid-cols-3 gap-2">
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[11px] text-stone-500">All Staff</div><div class="text-xl font-extrabold text-saffron-900">${total}</div></div>
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[11px] text-stone-500">Enrolled</div><div class="text-xl font-extrabold text-emerald-700">${enrolled.length}</div></div>
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[11px] text-stone-500">Pending</div><div class="text-xl font-extrabold text-amber-700">${Math.max(0, total - enrolled.length)}</div></div>
+          </div>
+          <div class="flex gap-2">
+            <button data-dir-filter="ALL" class="flex-1 rounded-lg py-2 text-xs font-semibold ${state.dirFilter === 'ALL' ? 'bg-saffron-700 text-white' : 'bg-white border border-saffron-200 text-stone-700'}">All (${total})</button>
+            <button data-dir-filter="ENROLLED" class="flex-1 rounded-lg py-2 text-xs font-semibold ${state.dirFilter === 'ENROLLED' ? 'bg-saffron-700 text-white' : 'bg-white border border-saffron-200 text-stone-700'}">Enrolled Only (${enrolled.length})</button>
+          </div>
+          <button id="dir-dl-pdf" class="w-full rounded-xl bg-saffron-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-saffron-800">
+            Download ${state.dirFilter === 'ENROLLED' ? 'Enrolled' : 'All'} Employees PDF
+          </button>
+          <input id="dir-search" value="${esc(state.dirSearch)}" placeholder="Search name, code, mobile, or email..." class="w-full rounded-lg border border-saffron-300 bg-white px-3 py-2 text-sm" />
+          <div class="space-y-2">
+            ${list.map((e) => `
+              <div class="rounded-xl border border-saffron-200 bg-white p-3.5 text-xs flex flex-col gap-2">
+                <div class="flex justify-between">
+                  <div>
+                    <div class="font-bold text-stone-900">${esc(e.fullName)}</div>
+                    <div class="text-stone-600">${esc(e.employeeCode)} · ${esc(e.designation || '—')} · ${esc(e.department || '—')}</div>
+                    <div class="font-mono text-[11px] text-stone-500">Mob: ${esc(e.mobileNumber || '—')} · ${esc(e.email)}</div>
+                  </div>
+                  <span class="font-semibold ${e.faceVector ? 'text-emerald-700' : 'text-amber-700'}">${e.faceVector ? 'Enrolled' : 'Pending'}</span>
+                </div>
+                <button data-detail="${esc(e.uid)}" class="w-full rounded-lg border border-saffron-300 bg-saffron-50 py-1.5 font-semibold text-saffron-900 hover:bg-saffron-100">View Arrival / Exit &amp; PDF</button>
+              </div>`).join('')}
+          </div>`;
+      } else if (state.execTab === 'TRENDS') {
+        const depts = ['ALL', ...Array.from(new Set(state.employees.map((e) => e.department).filter(Boolean))).sort()];
+        const fq = state.trendSearch.trim().toLowerCase();
+        const fEmps = state.employees.filter((e) =>
+          (state.trendDept === 'ALL' || e.department === state.trendDept) &&
+          (!fq || (e.fullName || '').toLowerCase().includes(fq) || (e.employeeCode || '').toLowerCase().includes(fq))
+        );
+        const uidSet = new Set(fEmps.map((e) => e.uid));
+        const fRecs = state.trendRecords.filter((r) => uidSet.has(r.uid));
+        let summaries = computeTrendSummaries(fEmps, fRecs).filter((s) => {
+          if (state.trendFocus === 'LATE') return s.lateArrivals > 0;
+          if (state.trendFocus === 'CL') return s.clDeducted > 0;
+          if (state.trendFocus === 'EARLY') return s.earlyDepartures > 0;
+          return true;
+        }).sort((a, b) => (b.clDeducted * 10 + b.lateArrivals) - (a.clDeducted * 10 + a.lateArrivals));
+
+        const totOn = summaries.reduce((a, s) => a + s.onTimeDays, 0);
+        const totLate = summaries.reduce((a, s) => a + s.lateArrivals, 0);
+        const totCl = summaries.reduce((a, s) => a + s.clDeducted, 0);
+
+        // Daily stacked bar chart buckets
+        const bucketsMap = new Map();
+        for (const r of fRecs) {
+          const b = bucketsMap.get(r.dateIst) || { late: 0, cl: 0 };
+          if (r.checkInStatus === STATUS_LATE) b.late++;
+          if (r.status === STATUS_ABSENT_CL) b.cl++;
+          bucketsMap.set(r.dateIst, b);
+        }
+        const buckets = Array.from(bucketsMap.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+        const maxBar = Math.max(1, ...buckets.map(([, v]) => v.late + v.cl));
+
+        mainHtml = `
+          <div class="rounded-2xl border border-saffron-200 bg-white/95 p-4 space-y-3 shadow-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-base font-bold text-saffron-900">Trend Report &amp; CL Ledger</h2>
+              <div class="flex gap-2">
+                <button id="tr-pdf" class="rounded-lg bg-saffron-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-saffron-800">Official PDF</button>
+                <button id="tr-csv" class="rounded-lg border border-saffron-300 bg-white px-3 py-1.5 text-xs font-semibold text-saffron-900 hover:bg-saffron-50">Range CSV</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <input id="tr-start" type="date" value="${esc(state.trendStart)}" class="rounded-lg border border-saffron-300 px-2.5 py-1.5 text-xs font-mono" />
+              <input id="tr-end" type="date" value="${esc(state.trendEnd)}" class="rounded-lg border border-saffron-300 px-2.5 py-1.5 text-xs font-mono" />
+            </div>
+            <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+              <button data-tr-preset="MTD" class="px-3 py-1 rounded-lg border border-saffron-200 bg-saffron-50 text-xs font-medium whitespace-nowrap">MTD</button>
+              <button data-tr-preset="7D" class="px-3 py-1 rounded-lg border border-saffron-200 bg-saffron-50 text-xs font-medium whitespace-nowrap">Last 7d</button>
+              <button data-tr-preset="30D" class="px-3 py-1 rounded-lg border border-saffron-200 bg-saffron-50 text-xs font-medium whitespace-nowrap">Last 30d</button>
+              <button data-tr-preset="PREV" class="px-3 py-1 rounded-lg border border-saffron-200 bg-saffron-50 text-xs font-medium whitespace-nowrap">Prev Month</button>
+            </div>
+            <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+              ${depts.map((d) => `<button data-tr-dept="${esc(d)}" class="px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap ${state.trendDept === d ? 'bg-saffron-700 text-white' : 'bg-white border border-saffron-200 text-stone-700'}">${d === 'ALL' ? 'All Depts' : esc(d)}</button>`).join('')}
+            </div>
+            <input id="tr-search" value="${esc(state.trendSearch)}" placeholder="Filter by officer name or code..." class="w-full rounded-lg border border-saffron-300 px-3 py-1.5 text-xs" />
+            <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+              ${[['ALL', 'All'], ['LATE', 'Late Only'], ['CL', 'CL Deducted'], ['EARLY', 'Early Dep.']].map(([k, lbl]) => `
+                <button data-tr-focus="${k}" class="px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap ${state.trendFocus === k ? 'bg-saffron-900 text-white' : 'bg-white border border-saffron-200 text-stone-700'}">${lbl}</button>`).join('')}
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2">
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[11px] text-stone-500">On-Time</div><div class="text-xl font-extrabold text-emerald-700">${totOn}</div></div>
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[11px] text-stone-500">Late</div><div class="text-xl font-extrabold text-amber-700">${totLate}</div></div>
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[11px] text-stone-500">CL Ded.</div><div class="text-xl font-extrabold text-red-700">${totCl}</div></div>
+          </div>
+
+          <div class="rounded-2xl border border-saffron-200 bg-white/95 p-4 shadow-xs">
+            <div class="text-sm font-bold text-saffron-900">Daily Late Arrivals &amp; CL Deductions</div>
+            ${state.trendLoading ? `<p class="text-xs text-stone-500 py-4">Loading range records...</p>` : buckets.length === 0 ? `<p class="text-xs text-stone-500 py-4">No logs in selected date range.</p>` : `
+              <div class="mt-3 flex items-end gap-1.5 h-36 overflow-x-auto pb-1 border-b border-saffron-100">
+                ${buckets.map(([dt, v]) => `
+                  <div class="flex flex-col items-center justify-end h-full min-w-[20px] flex-1" title="${esc(dt)}: ${v.late} Late, ${v.cl} CL">
+                    <div class="w-full max-w-[22px] flex flex-col justify-end h-28">
+                      ${v.late > 0 ? `<div style="height:${(v.late / maxBar) * 100}%" class="bg-amber-500 rounded-t-sm"></div>` : ''}
+                      ${v.cl > 0 ? `<div style="height:${(v.cl / maxBar) * 100}%" class="bg-red-600"></div>` : ''}
+                    </div>
+                    <span class="mt-1 font-mono text-[9px] text-stone-500">${esc(dt.slice(-2))}</span>
+                  </div>`).join('')}
+              </div>`}
+          </div>
+
+          <div class="space-y-2">
+            ${summaries.map((s) => {
+              const pct = s.lateArrivals > 0 && s.lateArrivals % 3 === 0 ? 100 : Math.round(((s.lateArrivals % 3) / 3) * 100);
+              return `
+                <div class="rounded-xl border border-saffron-200 bg-white p-3.5 text-xs">
+                  <div class="flex justify-between font-bold">
+                    <span>${esc(s.employee.fullName)} <span class="font-mono font-normal text-stone-500">(${esc(s.employee.employeeCode)})</span></span>
+                    <span class="${s.clDeducted > 0 ? 'text-red-700' : 'text-stone-500'}">${s.clDeducted} CL Ded.</span>
+                  </div>
+                  <div class="mt-1 font-mono text-stone-600">On-Time: ${s.onTimeDays} · Late: ${s.lateArrivals} · Early: ${s.earlyDepartures}</div>
+                  <div class="mt-2 h-1.5 w-full rounded-full bg-saffron-100 overflow-hidden"><div style="width:${pct}%" class="h-full bg-saffron-700"></div></div>
+                </div>`;
+            }).join('')}
+          </div>`;
+      } else if (state.execTab === 'AUDIT') {
+        const resets = state.auditLogs.filter((l) => l.eventType === 'DEVICE_RESET').length;
+        const mock = state.auditLogs.filter((l) => l.eventType === 'MOCK_GPS_BLOCK').length;
+        const fails = state.auditLogs.filter((l) => l.eventType === 'FACE_VERIFICATION_FAILED').length;
+        const q = state.auditSearch.trim().toLowerCase();
+        const filtered = state.auditLogs.filter((l) =>
+          (state.auditType === 'ALL' || l.eventType === state.auditType) &&
+          (!q || (l.targetName || '').toLowerCase().includes(q) || (l.details || '').toLowerCase().includes(q) || (l.deviceModel || '').toLowerCase().includes(q))
+        );
+        mainHtml = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-base font-bold text-saffron-900">Security Audit Log</h2>
+            <div class="flex gap-2">
+              ${state.isPrimaryAdmin ? `<button id="aud-clear" ${state.auditLogs.length === 0 ? 'disabled' : ''} class="rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-40">Clear All Logs</button>` : ''}
+              <button id="aud-csv" class="rounded-lg bg-saffron-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-saffron-800">Export CSV</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[11px] text-stone-500">Device Resets</div><div class="text-xl font-extrabold text-stone-900">${resets}</div></div>
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[11px] text-stone-500">Mock GPS</div><div class="text-xl font-extrabold text-red-700">${mock}</div></div>
+            <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[11px] text-stone-500">Face Fails</div><div class="text-xl font-extrabold text-amber-700">${fails}</div></div>
+          </div>
+          <input id="aud-search" value="${esc(state.auditSearch)}" placeholder="Search officer, phone, or details..." class="w-full rounded-lg border border-saffron-300 bg-white px-3 py-2 text-sm" />
+          <select id="aud-type" class="w-full rounded-lg border border-saffron-300 bg-white px-3 py-2 text-xs font-medium">
+            <option value="ALL">All Event Types</option>
+            ${Object.entries(SECURITY_EVENT_LABELS).map(([k, lbl]) => `<option value="${k}" ${state.auditType === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
+          </select>
+          <div class="space-y-2">
+            ${filtered.length === 0 ? `<div class="rounded-xl border border-saffron-200 bg-white p-6 text-center text-xs text-stone-500">Audit log is empty.</div>` : filtered.map((l) => `
+              <div class="rounded-xl border p-3.5 text-xs ${l.severity === 'CRITICAL' ? 'bg-red-50 border-red-200' : l.severity === 'WARNING' ? 'bg-amber-50 border-amber-200' : 'bg-white border-saffron-200'}">
+                <div class="flex justify-between gap-2 font-bold">
+                  <span class="${l.severity === 'CRITICAL' ? 'text-red-800' : l.severity === 'WARNING' ? 'text-amber-800' : 'text-saffron-900'}">${esc(SECURITY_EVENT_LABELS[l.eventType] || l.eventType)}</span>
+                  <span class="font-mono text-[10px] text-stone-500">${esc(l.timestampIst || formatTimeIst(l.timestamp))}</span>
+                </div>
+                <div class="mt-0.5 text-stone-700 font-medium">${esc(l.targetName || 'System')} (${esc(l.employeeCode || 'Officer')}) · ${esc(l.deviceModel || '')}</div>
+                <div class="mt-1 text-stone-600 leading-relaxed">${esc(l.details)}</div>
+              </div>`).join('')}
+          </div>`;
+      }
+
+      return `
+        <header class="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-saffron-200 bg-saffron-100/95 px-4 py-3 backdrop-blur-xs">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <button id="exec-menu-btn" class="rounded-lg border border-saffron-300 bg-white px-2.5 py-1.5 text-xs font-bold text-saffron-900">Menu</button>
+            <div class="w-8 h-8 shrink-0">${CREST_SVG}</div>
+            <span class="text-sm font-bold text-saffron-900 truncate">${state.isPrimaryAdmin ? 'Admin Console' : 'Executive Console'}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            ${editAllowed ? `<button id="hdr-add-staff" class="hidden sm:inline-flex rounded-lg bg-saffron-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-saffron-800">+ Register</button>` : ''}
+            <button id="hdr-signout" class="rounded-lg border border-saffron-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 hover:bg-saffron-50">Sign Out</button>
+          </div>
+        </header>
+
+        ${state.execDrawerOpen ? `
+          <div id="drawer-backdrop" class="fixed inset-0 z-40 bg-stone-900/45 flex">
+            <div class="w-72 max-w-[82vw] bg-white h-full shadow-2xl p-4 flex flex-col gap-2 overflow-y-auto">
+              <div class="flex items-center gap-3 pb-3 border-b border-saffron-200">
+                <div class="w-11 h-11 shrink-0">${CREST_SVG}</div>
+                <div class="min-w-0">
+                  <div class="font-bold text-sm text-saffron-900 truncate">${esc(state.profile?.fullName || 'Executive Officer')}</div>
+                  <div class="font-mono text-[10px] text-stone-500 truncate">${esc(state.user?.email || '')}</div>
+                </div>
+              </div>
+              ${[['HOME', 'Home Grid'], ['MONITOR', 'Executive Monitor'], ['EMPLOYEES', `Employee List (${total})`], ['TRENDS', 'Monthly Trend Report'], ['AUDIT', 'Security Audit Log']].map(([k, lbl]) => `
+                <button data-exec-tab="${k}" class="text-left rounded-lg px-3 py-2 text-xs font-semibold ${state.execTab === k ? 'bg-saffron-700 text-white' : 'text-stone-700 hover:bg-saffron-50'}">${lbl}</button>`).join('')}
+              <hr class="border-saffron-100 my-1" />
+              <button id="drw-all-pdf" class="text-left rounded-lg px-3 py-2 text-xs font-medium text-stone-700 hover:bg-saffron-50">All Employees PDF</button>
+              <button id="drw-enr-pdf" class="text-left rounded-lg px-3 py-2 text-xs font-medium text-stone-700 hover:bg-saffron-50">Enrolled Employees PDF</button>
+              <button id="drw-apk" class="text-left rounded-lg px-3 py-2 text-xs font-medium text-emerald-800 hover:bg-emerald-50">Download Latest App (.apk)</button>
+              <div class="mt-auto pt-3 border-t border-saffron-200">
+                <button id="drw-signout" class="w-full rounded-lg border border-saffron-300 py-2 text-xs font-semibold text-stone-700 hover:bg-saffron-50">Sign Out</button>
+              </div>
+            </div>
+          </div>` : ''}
+
+        <main class="flex-1 w-full max-w-4xl mx-auto p-4 pb-24 space-y-3">${mainHtml}</main>
+
+        <nav class="fixed bottom-0 left-0 right-0 z-20 border-t border-saffron-200 bg-saffron-100/95 backdrop-blur-xs">
+          <div class="max-w-4xl mx-auto grid grid-cols-5 text-[11px] font-semibold">
+            ${[['HOME', 'Home'], ['MONITOR', 'Monitor'], ['EMPLOYEES', 'Staff'], ['TRENDS', 'Trends'], ['AUDIT', 'Audit']].map(([k, lbl]) => `
+              <button data-exec-tab="${k}" class="py-3 ${state.execTab === k ? 'text-saffron-900 border-t-2 border-saffron-700 bg-white/60' : 'text-stone-600'}">${lbl}</button>`).join('')}
+          </div>
+        </nav>`;
+    }
+
+    // =========================================================================
+    // 9. RENDER & EVENT BINDING
+    // =========================================================================
+    function render() {
+      const app = document.getElementById('app');
+      if (!state.authReady) {
+        app.innerHTML = `<div class="flex-1 flex flex-col items-center justify-center p-6 gap-3"><div class="w-16 h-16">${CREST_SVG}</div><p class="text-sm font-semibold text-saffron-900">Connecting to Mal Municipality Attendance...</p></div>`;
+        return;
+      }
+      if (state.screen === 'register') app.innerHTML = renderRegisterScreen();
+      else if (state.screen === 'employee') app.innerHTML = renderEmployeeScreen();
+      else if (state.screen === 'executive') app.innerHTML = renderExecutiveScreen();
+      else app.innerHTML = renderLoginScreen();
+      bindEvents();
+    }
+
+    function bindEvents() {
+      // Login Screen events
+      const loginForm = document.getElementById('login-form');
+      if (loginForm) {
+        const emailEl = document.getElementById('login-email');
+        const passEl = document.getElementById('login-password');
+        const remEl = document.getElementById('login-remember');
+        emailEl.oninput = (e) => { state.loginEmail = e.target.value; state.loginError = ''; };
+        passEl.oninput = (e) => { state.loginPassword = e.target.value; state.loginError = ''; };
+        remEl.onchange = (e) => {
+          state.rememberMe = e.target.checked;
+          if (!state.rememberMe) {
+            localStorage.removeItem(STORAGE_KEYS.REMEMBER_FLAG);
+            localStorage.removeItem(STORAGE_KEYS.REMEMBER_EMAIL);
+            localStorage.removeItem(STORAGE_KEYS.REMEMBER_PASS);
+          }
+        };
+        document.getElementById('toggle-login-pass').onclick = () => { state.showLoginPass = !state.showLoginPass; render(); };
+        loginForm.onsubmit = async (e) => {
+          e.preventDefault();
+          if (IS_CONFIG_PLACEHOLDER) return;
+          state.loginBusy = true;
+          state.loginError = '';
+          render();
+          try {
+            if (state.rememberMe) {
+              localStorage.setItem(STORAGE_KEYS.REMEMBER_FLAG, '1');
+              localStorage.setItem(STORAGE_KEYS.REMEMBER_EMAIL, state.loginEmail.trim());
+              localStorage.setItem(STORAGE_KEYS.REMEMBER_PASS, state.loginPassword);
+            }
+            await signInWithEmailAndPassword(auth, state.loginEmail.trim(), state.loginPassword);
+          } catch (err) {
+            state.loginError = formatFirestoreError(err);
+          } finally {
+            state.loginBusy = false;
+            render();
+          }
+        };
+        document.getElementById('google-login-btn').onclick = async () => {
+          try {
+            await signInWithPopup(auth, googleProvider);
+          } catch (err) {
+            state.loginError = formatFirestoreError(err);
+            render();
+          }
+        };
+        document.getElementById('open-register-btn').onclick = () => { state.screen = 'register'; render(); };
+        document.getElementById('forgot-pass-btn').onclick = async () => {
+          if (!state.loginEmail.trim()) return showToast('Enter your Official Email first.', 'error');
+          try {
+            await sendPasswordResetEmail(auth, state.loginEmail.trim());
+            showToast(`Password reset email sent to ${state.loginEmail.trim()}.`, 'success');
+          } catch (err) {
+            showToast(formatFirestoreError(err), 'error');
+          }
+        };
+        document.getElementById('login-apk-btn').onclick = async () => {
+          const apk = await fetchLatestApk();
+          if (apk) window.location.assign(apk.downloadUrl);
+          else showToast('No APK update is published yet.', 'info');
+        };
+      }
+
+      // Self-Registration events
+      const selfRegForm = document.getElementById('self-reg-form');
+      if (selfRegForm) {
+        document.getElementById('reg-back-btn').onclick = () => { state.screen = 'login'; render(); };
+        selfRegForm.onsubmit = (e) => {
+          e.preventDefault();
+          const errEl = document.getElementById('sreg-error');
+          errEl.classList.add('hidden');
+          const p1 = document.getElementById('sreg-pass').value;
+          const p2 = document.getElementById('sreg-pass2').value;
+          if (p1 !== p2) {
+            errEl.textContent = 'Passwords do not match.';
+            errEl.classList.remove('hidden');
+            return;
+          }
+          const draft = {
+            fullName: document.getElementById('sreg-name').value.trim().slice(0, 100),
+            employeeCode: document.getElementById('sreg-code').value.trim().toUpperCase().slice(0, 32),
+            department: (document.getElementById('sreg-dept').value.trim() || 'General Administration').slice(0, 80),
+            designation: (document.getElementById('sreg-desig').value.trim() || 'Assistant').slice(0, 80),
+            mobileNumber: document.getElementById('sreg-mobile').value.replace(/[^0-9+\- ]/g, '').trim().slice(0, 20),
+            email: document.getElementById('sreg-email').value.trim().toLowerCase().slice(0, 254),
+            password: p1
+          };
+          openCameraModal({
+            title: `Live Registration Photo: ${draft.fullName}`,
+            enrollmentMode: true,
+            onCaptured: async (_, vector) => {
+              let createdUser = null;
+              try {
+                const cred = await createUserWithEmailAndPassword(auth, draft.email, draft.password);
+                createdUser = cred.user;
+                await setDoc(doc(db, 'users', createdUser.uid), {
+                  uid: createdUser.uid,
+                  email: draft.email,
+                  fullName: draft.fullName,
+                  employeeCode: draft.employeeCode,
+                  department: draft.department,
+                  designation: draft.designation,
+                  mobileNumber: draft.mobileNumber,
+                  role: 'employee',
+                  boundDeviceId: getDeviceId(),
+                  deviceModel: getDeviceModel(),
+                  faceVector: vector,
+                  faceEnrolledAtIst: getIstParts().stampIst.slice(0, 64),
+                  monthlyLateCount: 0,
+                  monthlyClDeducted: 0,
+                  mustChangePassword: false,
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp()
+                });
+                await logSecurityEvent('EMPLOYEE_SELF_REGISTERED', 'ADMIN', { uid: createdUser.uid, fullName: draft.fullName, employeeCode: draft.employeeCode }, `Self-registered via browser on ${getDeviceModel()}.`);
+                showToast('Registration complete! Welcome.', 'success');
+              } catch (err) {
+                if (createdUser) {
+                  try { await createdUser.delete(); } catch (_) { await signOut(auth); }
+                }
+                const raw = err?.message || '';
+                errEl.textContent = /PERMISSION_DENIED|insufficient permissions/i.test(raw)
+                  ? `Self-registration is paused while the app is locked by the Administrator (${PRIMARY_ADMIN_EMAIL}).`
+                  : formatFirestoreError(err);
+                errEl.classList.remove('hidden');
+              }
+            }
+          });
+        };
+      }
+
+      // Shared header actions
+      const signOutHandler = async () => { clearSubscriptions(); await signOut(auth); };
+      document.getElementById('hdr-signout')?.addEventListener('click', signOutHandler);
+      document.getElementById('drw-signout')?.addEventListener('click', signOutHandler);
+
+      // Employee Dashboard events
+      document.querySelectorAll('[data-emp-tab]').forEach((btn) => {
+        btn.onclick = () => { state.empTab = btn.getAttribute('data-emp-tab'); render(); };
+      });
+      const triggerPunch = (mode) => openCameraModal({
+        title: mode === 'CHECK_IN' ? 'Face Verification — Check-In' : 'Face Verification — Check-Out',
+        enrollmentMode: false,
+        enrolledVector: state.profile?.faceVector,
+        onCaptured: (score) => submitAttendancePunch(mode, score)
+      });
+      document.getElementById('emp-tile-in')?.addEventListener('click', () => triggerPunch('CHECK_IN'));
+      document.getElementById('emp-tile-out')?.addEventListener('click', () => triggerPunch('CHECK_OUT'));
+      document.getElementById('today-btn-in')?.addEventListener('click', () => triggerPunch('CHECK_IN'));
+      document.getElementById('today-btn-out')?.addEventListener('click', () => triggerPunch('CHECK_OUT'));
+      document.getElementById('emp-tile-today')?.addEventListener('click', () => { state.empTab = 'TODAY'; render(); });
+      document.getElementById('emp-tile-monthly')?.addEventListener('click', () => { state.empTab = 'MONTHLY'; render(); });
+      document.getElementById('emp-tile-pdf')?.addEventListener('click', () => exportSingleStaffPdf(state.profile, state.empRecords, 'EMPLOYEE MONTHLY ATTENDANCE REPORT'));
+      document.getElementById('monthly-dl-pdf')?.addEventListener('click', () => exportSingleStaffPdf(state.profile, state.empRecords, 'EMPLOYEE MONTHLY ATTENDANCE REPORT'));
+      document.getElementById('emp-tile-pw')?.addEventListener('click', openChangePasswordModal);
+      document.getElementById('banner-change-pw')?.addEventListener('click', openChangePasswordModal);
+      document.getElementById('emp-tile-logout')?.addEventListener('click', signOutHandler);
+      document.getElementById('emp-refresh-gps')?.addEventListener('click', () => refreshGeofenceCheck(false));
+      document.getElementById('hdr-refresh-gps')?.addEventListener('click', () => refreshGeofenceCheck(false));
+      document.getElementById('emp-tile-apk')?.addEventListener('click', async () => {
+        const apk = await fetchLatestApk();
+        if (apk) window.location.assign(apk.downloadUrl);
+        else showToast('No APK update published yet.', 'info');
+      });
+
+      // Executive Dashboard events
+      document.getElementById('exec-menu-btn')?.addEventListener('click', () => { state.execDrawerOpen = true; render(); });
+      document.getElementById('drawer-backdrop')?.addEventListener('click', (e) => {
+        if (e.target.id === 'drawer-backdrop') { state.execDrawerOpen = false; render(); }
+      });
+      document.querySelectorAll('[data-exec-tab]').forEach((btn) => {
+        btn.onclick = () => {
+          state.execTab = btn.getAttribute('data-exec-tab');
+          state.execDrawerOpen = false;
+          if (state.execTab === 'TRENDS' && state.trendRecords.length === 0) void loadTrendRecords();
+          render();
+        };
+      });
+      document.getElementById('exec-toggle-lock')?.addEventListener('click', async () => {
+        const nextLocked = !state.appLocked;
+        try {
+          await setDoc(doc(db, 'settings', 'app_lock'), {
+            isLocked: nextLocked,
+            lockedBy: auth.currentUser.uid,
+            lockedByEmail: auth.currentUser.email || PRIMARY_ADMIN_EMAIL,
+            updatedAtIst: getIstParts().stampIst.slice(0, 64),
+            updatedAt: serverTimestamp()
+          });
+          await logSecurityEvent(nextLocked ? 'APP_LOCK_ENABLED' : 'APP_LOCK_DISABLED', 'ADMIN', { fullName: 'System Edit Lock', employeeCode: 'SETTINGS/LOCK' }, nextLocked ? 'Administrator locked app edits.' : 'Administrator unlocked app edits.');
+          showToast(nextLocked ? 'App edits locked.' : 'App edits unlocked.', 'success');
+        } catch (err) {
+          showToast(formatFirestoreError(err), 'error');
+        }
+      });
+
+      document.getElementById('xt-monitor')?.addEventListener('click', () => { state.execTab = 'MONITOR'; render(); });
+      document.getElementById('xt-staff')?.addEventListener('click', () => { state.execTab = 'EMPLOYEES'; render(); });
+      document.getElementById('xt-trends')?.addEventListener('click', () => { state.execTab = 'TRENDS'; void loadTrendRecords(); render(); });
+      document.getElementById('xt-audit')?.addEventListener('click', () => { state.execTab = 'AUDIT'; render(); });
+      document.getElementById('xt-register')?.addEventListener('click', openRegisterEmployeeModal);
+      document.getElementById('hdr-add-staff')?.addEventListener('click', openRegisterEmployeeModal);
+      document.getElementById('xt-gps')?.addEventListener('click', openOfficeSettingsModal);
+      document.getElementById('xt-pdf')?.addEventListener('click', () => exportEmployeeDirectoryPdf(state.employees, false));
+      document.getElementById('xt-officers')?.addEventListener('click', openManageOfficersModal);
+      document.getElementById('drw-all-pdf')?.addEventListener('click', () => { state.execDrawerOpen = false; exportEmployeeDirectoryPdf(state.employees, false); render(); });
+      document.getElementById('drw-enr-pdf')?.addEventListener('click', () => { state.execDrawerOpen = false; exportEmployeeDirectoryPdf(state.employees, true); render(); });
+      const apkExecHandler = async () => {
+        state.execDrawerOpen = false;
+        const apk = await fetchLatestApk();
+        if (apk) window.location.assign(apk.downloadUrl);
+        else showToast('No APK update published yet.', 'info');
+      };
+      document.getElementById('xt-apk')?.addEventListener('click', apkExecHandler);
+      document.getElementById('drw-apk')?.addEventListener('click', apkExecHandler);
+
+      // Monitor controls
+      document.getElementById('mon-csv-btn')?.addEventListener('click', () => exportAttendanceCsv(`WB_Daily_${getTodayIst()}.csv`, state.employees, state.todayRecords));
+      document.getElementById('mon-search')?.addEventListener('input', (e) => { state.monitorSearch = e.target.value; render(); document.getElementById('mon-search')?.focus(); });
+      document.querySelectorAll('[data-mon-filter]').forEach((b) => { b.onclick = () => { state.monitorFilter = b.getAttribute('data-mon-filter'); render(); }; });
+      document.querySelectorAll('[data-detail]').forEach((b) => {
+        b.onclick = () => {
+          const emp = state.employees.find((e) => e.uid === b.getAttribute('data-detail'));
+          if (emp) void openStaffDetailModal(emp);
+        };
+      });
+      document.querySelectorAll('[data-enroll]').forEach((b) => {
+        b.onclick = () => {
+          const emp = state.employees.find((e) => e.uid === b.getAttribute('data-enroll'));
+          if (!emp) return;
+          openCameraModal({
+            title: `Enroll Face: ${emp.fullName}`,
+            enrollmentMode: true,
+            onCaptured: async (_, vec) => {
+              try {
+                await updateDoc(doc(db, 'users', emp.uid), {
+                  faceVector: vec,
+                  faceEnrolledAtIst: getIstParts().stampIst.slice(0, 64),
+                  updatedAt: serverTimestamp()
+                });
+                showToast(`Saved live face signature for ${emp.fullName}.`, 'success');
+              } catch (err) {
+                showToast(formatFirestoreError(err), 'error');
+              }
+            }
+          });
+        };
+      });
+      document.querySelectorAll('[data-reset]').forEach((b) => {
+        b.onclick = () => {
+          const emp = state.employees.find((e) => e.uid === b.getAttribute('data-reset'));
+          if (!emp) return;
+          openConfirmModal('Reset Bound Device?', `Clear device binding for ${emp.fullName} so they can log in from a new phone/browser?`, 'Reset Device', async () => {
+            try {
+              await updateDoc(doc(db, 'users', emp.uid), { boundDeviceId: null, deviceModel: null, updatedAt: serverTimestamp() });
+              await logSecurityEvent('DEVICE_RESET', 'ADMIN', emp, `Reset bound device (${emp.deviceModel || 'Unknown'})`);
+              showToast(`Device reset for ${emp.fullName}.`, 'success');
+            } catch (err) {
+              showToast(formatFirestoreError(err), 'error');
+            }
+          });
+        };
+      });
+      document.querySelectorAll('[data-delete]').forEach((b) => {
+        b.onclick = () => {
+          const emp = state.employees.find((e) => e.uid === b.getAttribute('data-delete'));
+          if (!emp) return;
+          openConfirmModal('Delete Staff Member?', `Permanently delete ${emp.fullName} (${emp.employeeCode}) from the directory?`, 'Confirm Delete', async () => {
+            try {
+              await deleteDoc(doc(db, 'users', emp.uid));
+              await logSecurityEvent('STAFF_DELETED', 'ADMIN', emp, `Deleted staff profile ${emp.fullName} (${emp.employeeCode})`);
+              showToast(`Deleted ${emp.fullName}.`, 'success');
+            } catch (err) {
+              showToast(formatFirestoreError(err), 'error');
+            }
+          });
+        };
+      });
+
+      // Directory controls
+      document.querySelectorAll('[data-dir-filter]').forEach((b) => { b.onclick = () => { state.dirFilter = b.getAttribute('data-dir-filter'); render(); }; });
+      document.getElementById('dir-dl-pdf')?.addEventListener('click', () => exportEmployeeDirectoryPdf(state.employees, state.dirFilter === 'ENROLLED'));
+      document.getElementById('dir-search')?.addEventListener('input', (e) => { state.dirSearch = e.target.value; render(); document.getElementById('dir-search')?.focus(); });
+
+      // Trends controls
+      document.getElementById('tr-start')?.addEventListener('change', (e) => { state.trendStart = e.target.value; void loadTrendRecords(); });
+      document.getElementById('tr-end')?.addEventListener('change', (e) => { state.trendEnd = e.target.value; void loadTrendRecords(); });
+      document.querySelectorAll('[data-tr-preset]').forEach((b) => {
+        b.onclick = () => {
+          const today = getTodayIst();
+          const p = b.getAttribute('data-tr-preset');
+          if (p === 'MTD') { state.trendStart = today.slice(0, 7) + '-01'; state.trendEnd = today; }
+          else if (p === '7D') { state.trendStart = shiftDate(today, -6); state.trendEnd = today; }
+          else if (p === '30D') { state.trendStart = shiftDate(today, -29); state.trendEnd = today; }
+          else if (p === 'PREV') { const r = prevMonthRange(today); state.trendStart = r.start; state.trendEnd = r.end; }
+          void loadTrendRecords();
+        };
+      });
+      document.querySelectorAll('[data-tr-dept]').forEach((b) => { b.onclick = () => { state.trendDept = b.getAttribute('data-tr-dept'); render(); }; });
+      document.querySelectorAll('[data-tr-focus]').forEach((b) => { b.onclick = () => { state.trendFocus = b.getAttribute('data-tr-focus'); render(); }; });
+      document.getElementById('tr-search')?.addEventListener('input', (e) => { state.trendSearch = e.target.value; render(); document.getElementById('tr-search')?.focus(); });
+      document.getElementById('tr-pdf')?.addEventListener('click', () => {
+        const summaries = computeTrendSummaries(state.employees, state.trendRecords);
+        exportOfficialTrendPdf(state.trendStart, state.trendEnd, summaries);
+      });
+      document.getElementById('tr-csv')?.addEventListener('click', () => exportAttendanceCsv(`WB_Trend_${state.trendStart}_to_${state.trendEnd}.csv`, state.employees, state.trendRecords));
+
+      // Audit controls
+      document.getElementById('aud-search')?.addEventListener('input', (e) => { state.auditSearch = e.target.value; render(); document.getElementById('aud-search')?.focus(); });
+      document.getElementById('aud-type')?.addEventListener('change', (e) => { state.auditType = e.target.value; render(); });
+      document.getElementById('aud-csv')?.addEventListener('click', () => exportAuditCsv(state.auditLogs));
+      document.getElementById('aud-clear')?.addEventListener('click', () => {
+        openConfirmModal('Clear All Audit Logs?', 'Permanently delete every document in audit_logs to start fresh?', 'Confirm Clear All', async () => {
+          try {
+            let totalDel = 0;
+            while (true) {
+              const snap = await getDocs(query(collection(db, 'audit_logs'), limit(400)));
+              if (snap.empty) break;
+              const batch = writeBatch(db);
+              snap.docs.forEach((d) => batch.delete(d.ref));
+              await batch.commit();
+              totalDel += snap.size;
+              if (snap.size < 400) break;
+            }
+            state.auditLogs = [];
+            showToast(`Cleared ${totalDel} audit log entries.`, 'success');
+            render();
+          } catch (err) {
+            showToast(formatFirestoreError(err), 'error');
+          }
+        });
+      });
+    }
+
+    // =========================================================================
+    // 10. BOOTSTRAP AUTH LISTENER
+    // =========================================================================
+    render();
+    if (!IS_CONFIG_PLACEHOLDER && auth) {
+      onAuthStateChanged(auth, (user) => { void handlePostAuthSession(user); });
+    }
+  </script>
+</body>
+</html>
