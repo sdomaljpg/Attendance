@@ -103,6 +103,7 @@
       signInWithPopup,
       signOut,
       sendPasswordResetEmail,
+      sendEmailVerification,
       reauthenticateWithCredential,
       updatePassword
     } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
@@ -260,6 +261,7 @@
       // Executive dashboard
       execTab: 'HOME', // 'HOME' | 'MONITOR' | 'EMPLOYEES' | 'TRENDS' | 'AUDIT'
       execDrawerOpen: false,
+      modalOpen: false,
       employees: [],
       todayRecords: [],
       auditLogs: [],
@@ -825,15 +827,115 @@
       } catch (_) {}
     }
 
+    // Browser History Navigation (pushState / popstate)
+    const VALID_EMP_TABS = new Set(['HOME', 'TODAY', 'MONTHLY']);
+    const VALID_EXEC_TABS = new Set(['HOME', 'MONITOR', 'EMPLOYEES', 'TRENDS', 'AUDIT']);
+    let hasBootstrappedHistory = false;
+    let ignoringPopState = false;
+    let ignorePopTimer = null;
+
+    function buildNavHash() {
+      if (state.screen === 'employee') return `#employee/${state.empTab}`;
+      if (state.screen === 'executive') return `#executive/${state.execTab}`;
+      return `#${state.screen}`;
+    }
+
+    function buildNavState(modalOpen = state.modalOpen) {
+      return {
+        appView: 'mal-attendance',
+        screen: state.screen,
+        empTab: state.empTab,
+        execTab: state.execTab,
+        drawer: state.execDrawerOpen,
+        modalOpen: Boolean(modalOpen)
+      };
+    }
+
+    function parseHashNav() {
+      const raw = (window.location.hash || '').replace(/^#/, '').trim();
+      const [screen, tab] = raw.split('/');
+      return { screen: screen || '', tab: tab || '' };
+    }
+
+    function pushNavState(replace = false) {
+      if (typeof window === 'undefined' || !window.history) return;
+      const nextState = buildNavState(false);
+      const nextHash = buildNavHash();
+      const cur = window.history.state;
+      if (
+        !replace &&
+        cur &&
+        cur.appView === 'mal-attendance' &&
+        cur.screen === nextState.screen &&
+        cur.empTab === nextState.empTab &&
+        cur.execTab === nextState.execTab &&
+        Boolean(cur.drawer) === Boolean(nextState.drawer) &&
+        Boolean(cur.modalOpen) === false
+      ) {
+        return;
+      }
+      if (replace) {
+        window.history.replaceState(nextState, '', nextHash);
+      } else {
+        window.history.pushState(nextState, '', nextHash);
+      }
+    }
+
+    function pushModalState() {
+      if (typeof window === 'undefined' || !window.history) return;
+      if (state.modalOpen) return;
+      state.modalOpen = true;
+      window.history.pushState(buildNavState(true), '', buildNavHash());
+    }
+
+    function handlePopState(event) {
+      if (ignoringPopState) {
+        ignoringPopState = false;
+        if (ignorePopTimer) { clearTimeout(ignorePopTimer); ignorePopTimer = null; }
+        return;
+      }
+
+      const prev = event.state && event.state.appView === 'mal-attendance' ? event.state : null;
+      const hashNav = parseHashNav();
+
+      // Always close any open modal when navigating back/forward to a non-modal entry
+      if (state.modalOpen && !prev?.modalOpen) {
+        closeModal(true);
+      }
+
+      if (!state.user) {
+        const targetScreen = prev?.screen || hashNav.screen;
+        state.screen = targetScreen === 'register' ? 'register' : 'login';
+        state.execDrawerOpen = false;
+      } else if (state.isExecutive) {
+        state.screen = 'executive';
+        const targetTab = prev?.execTab || (hashNav.screen === 'executive' ? hashNav.tab : '');
+        if (VALID_EXEC_TABS.has(targetTab)) state.execTab = targetTab;
+        state.execDrawerOpen = Boolean(prev?.drawer);
+        if (state.execTab === 'TRENDS' && state.trendRecords.length === 0) void loadTrendRecords();
+      } else {
+        state.screen = 'employee';
+        const targetTab = prev?.empTab || (hashNav.screen === 'employee' ? hashNav.tab : '');
+        if (VALID_EMP_TABS.has(targetTab)) state.empTab = targetTab;
+        state.execDrawerOpen = false;
+      }
+
+      render();
+    }
+
     async function handlePostAuthSession(user) {
       clearSubscriptions();
       state.user = user;
+      const hashNav = parseHashNav();
       if (!user) {
         state.profile = null;
         state.isPrimaryAdmin = false;
         state.isExecutive = false;
-        state.screen = 'login';
+        state.execDrawerOpen = false;
+        state.screen = !hasBootstrappedHistory && hashNav.screen === 'register' ? 'register' : 'login';
         state.authReady = true;
+        pushNavState(!hasBootstrappedHistory);
+        hasBootstrappedHistory = true;
         render();
         return;
       }
@@ -876,13 +978,19 @@
           state.profile = userProfile || {
             uid: user.uid,
             email: user.email || '',
-            fullName: user.displayName || (isPrimary ? 'Administrator' : 'Executive Officer'),
-            designation: isPrimary ? 'Primary Administrator' : 'Executive Officer',
+            fullName: user.displayName || (isPrimary ? 'Super Admin / Primary Administrator' : 'Executive Officer'),
+            designation: isPrimary ? 'Super Admin / Primary Administrator' : 'Executive Officer',
             role: 'executive_officer'
           };
           state.screen = 'executive';
+          if (!hasBootstrappedHistory && hashNav.screen === 'executive' && VALID_EXEC_TABS.has(hashNav.tab)) {
+            state.execTab = hashNav.tab;
+          }
           state.authReady = true;
+          pushNavState(!hasBootstrappedHistory);
+          hasBootstrappedHistory = true;
           subscribeExecutiveData();
+          if (state.execTab === 'TRENDS' && state.trendRecords.length === 0) void loadTrendRecords();
           render();
           return;
         }
@@ -894,6 +1002,8 @@
           state.loginError = 'User profile not found in Firestore. Please register or contact the Executive Officer.';
           state.screen = 'login';
           state.authReady = true;
+          pushNavState(!hasBootstrappedHistory);
+          hasBootstrappedHistory = true;
           render();
           return;
         }
@@ -921,19 +1031,28 @@
           );
           state.screen = 'login';
           state.authReady = true;
+          pushNavState(!hasBootstrappedHistory);
+          hasBootstrappedHistory = true;
           render();
           return;
         }
 
         state.profile = profile;
         state.screen = 'employee';
+        if (!hasBootstrappedHistory && hashNav.screen === 'employee' && VALID_EMP_TABS.has(hashNav.tab)) {
+          state.empTab = hashNav.tab;
+        }
         state.authReady = true;
+        pushNavState(!hasBootstrappedHistory);
+        hasBootstrappedHistory = true;
         subscribeEmployeeData(user.uid);
         refreshGeofenceCheck(true);
         render();
       } catch (err) {
         state.loginError = formatFirestoreError(err);
         state.authReady = true;
+        pushNavState(!hasBootstrappedHistory);
+        hasBootstrappedHistory = true;
         render();
       }
     }
@@ -1139,12 +1258,26 @@
     // =========================================================================
     // 7. MODALS (Camera Face Capture, Info, Confirm, Password, Register, GPS, Staff Detail, Officers)
     // =========================================================================
-    function closeModal() {
+    function closeModal(fromPopState = false, skipHistoryBack = false) {
+      const isPop = fromPopState === true;
+      const wasOpen = state.modalOpen;
+      state.modalOpen = false;
       stopCamera();
       document.getElementById('modal-root').innerHTML = '';
+      if (!isPop && wasOpen && typeof window !== 'undefined' && window.history?.state?.modalOpen) {
+        if (skipHistoryBack) {
+          window.history.replaceState(buildNavState(false), '', buildNavHash());
+        } else {
+          ignoringPopState = true;
+          if (ignorePopTimer) clearTimeout(ignorePopTimer);
+          ignorePopTimer = setTimeout(() => { ignoringPopState = false; }, 250);
+          window.history.back();
+        }
+      }
     }
 
     function openInfoModal(title, message) {
+      pushModalState();
       document.getElementById('modal-root').innerHTML = `
         <div class="fixed inset-0 bg-stone-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
           <div class="w-full max-w-sm rounded-2xl border border-saffron-200 bg-white p-6 shadow-xl">
@@ -1155,10 +1288,11 @@
             </div>
           </div>
         </div>`;
-      document.getElementById('modal-ok-btn').onclick = closeModal;
+      document.getElementById('modal-ok-btn').onclick = () => closeModal();
     }
 
     function openConfirmModal(title, message, confirmLabel, onConfirm) {
+      pushModalState();
       document.getElementById('modal-root').innerHTML = `
         <div class="fixed inset-0 bg-stone-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
           <div class="w-full max-w-sm rounded-2xl border border-saffron-200 bg-white p-6 shadow-xl">
@@ -1170,14 +1304,15 @@
             </div>
           </div>
         </div>`;
-      document.getElementById('modal-cancel-btn').onclick = closeModal;
+      document.getElementById('modal-cancel-btn').onclick = () => closeModal();
       document.getElementById('modal-confirm-btn').onclick = async () => {
-        closeModal();
+        closeModal(false, true);
         await onConfirm();
       };
     }
 
     async function openCameraModal({ title, enrollmentMode, enrolledVector, onCaptured }) {
+      pushModalState();
       document.getElementById('modal-root').innerHTML = `
         <div class="fixed inset-0 bg-stone-900/60 backdrop-blur-[2px] flex items-center justify-center p-4 overflow-y-auto">
           <div class="w-full max-w-md rounded-2xl border border-saffron-200 bg-white p-5 shadow-xl">
@@ -1233,16 +1368,17 @@
             statusEl.textContent = `Match score too low (${(score * 100).toFixed(1)}%). Improve lighting and try again.`;
             return;
           }
-          closeModal();
+          closeModal(false, true);
           onCaptured(score, vector);
         } else {
-          closeModal();
+          closeModal(false, true);
           onCaptured(1.0, vector);
         }
       };
     }
 
     function openChangePasswordModal() {
+      pushModalState();
       document.getElementById('modal-root').innerHTML = `
         <div class="fixed inset-0 bg-stone-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
           <form id="pw-form" class="w-full max-w-sm rounded-2xl border border-saffron-200 bg-white p-6 shadow-xl space-y-3">
@@ -1283,10 +1419,14 @@
           const cred = EmailAuthProvider.credential(auth.currentUser.email, curr);
           await reauthenticateWithCredential(auth.currentUser, cred);
           await updatePassword(auth.currentUser, next);
-          await updateDoc(doc(db, 'users', auth.currentUser.uid), {
-            mustChangePassword: false,
-            updatedAt: serverTimestamp()
-          });
+          if (state.profile?.role === 'employee') {
+            try {
+              await updateDoc(doc(db, 'users', auth.currentUser.uid), {
+                mustChangePassword: false,
+                updatedAt: serverTimestamp()
+              });
+            } catch (_) {}
+          }
           if (state.profile) state.profile.mustChangePassword = false;
           if (state.rememberMe) localStorage.setItem(STORAGE_KEYS.REMEMBER_PASS, next);
           closeModal();
@@ -1300,6 +1440,7 @@
     }
 
     function openOfficeSettingsModal() {
+      pushModalState();
       const o = state.officeSettings;
       document.getElementById('modal-root').innerHTML = `
         <div class="fixed inset-0 bg-stone-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
@@ -1355,6 +1496,7 @@
     }
 
     function openRegisterEmployeeModal() {
+      pushModalState();
       document.getElementById('modal-root').innerHTML = `
         <div class="fixed inset-0 bg-stone-900/50 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto">
           <form id="exec-reg-form" class="w-full max-w-md rounded-2xl border border-saffron-200 bg-white p-6 shadow-xl space-y-2.5 my-8">
@@ -1430,6 +1572,7 @@
     }
 
     async function openStaffDetailModal(emp) {
+      pushModalState();
       document.getElementById('modal-root').innerHTML = `
         <div class="fixed inset-0 bg-stone-900/50 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto">
           <div class="w-full max-w-2xl rounded-2xl border border-saffron-200 bg-white p-6 shadow-xl my-8">
@@ -1484,10 +1627,21 @@
 
     function openManageOfficersModal() {
       if (!state.isPrimaryAdmin) return;
+      pushModalState();
       document.getElementById('modal-root').innerHTML = `
         <div class="fixed inset-0 bg-stone-900/50 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto">
           <div class="w-full max-w-lg rounded-2xl border border-saffron-200 bg-white p-6 shadow-xl my-8 space-y-4">
-            <h3 class="text-base font-bold text-saffron-900">Manage Executive Officers</h3>
+            <h3 class="text-base font-bold text-saffron-900">Administrator &amp; Executive Officer Logins</h3>
+            <div class="rounded-xl border border-saffron-300 bg-saffron-50 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-saffron-900">Primary Administrator</span>
+                  <span class="rounded bg-saffron-700 px-1.5 py-0.5 text-[10px] font-semibold text-white">Super Admin</span>
+                </div>
+                <div class="font-mono text-[11px] text-stone-700 mt-0.5">${PRIMARY_ADMIN_EMAIL}</div>
+              </div>
+              <span class="text-[11px] font-medium text-saffron-900">Full Access · App Lock · EO Management</span>
+            </div>
             <form id="invite-form" class="space-y-2 border-b border-saffron-100 pb-4">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input id="inv-name" required placeholder="Full Name" class="rounded-lg border border-saffron-300 px-3 py-2 text-xs" />
@@ -1624,6 +1778,18 @@
               <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                 <button type="button" id="forgot-pass-btn" class="font-medium text-saffron-800 hover:underline">Forgot / Set Password</button>
                 <button type="button" id="login-apk-btn" class="font-medium text-emerald-800 hover:underline">Download Android APK</button>
+              </div>
+              <div class="mt-3 rounded-xl border border-saffron-300 bg-saffron-50/90 p-3 text-xs space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-bold text-saffron-900">Super Admin / Administrator</span>
+                  <span class="rounded bg-saffron-700 px-1.5 py-0.5 text-[10px] font-semibold text-white">Primary</span>
+                </div>
+                <div class="font-mono text-[11px] text-stone-800">Email: ${PRIMARY_ADMIN_EMAIL}</div>
+                <div class="text-[11px] text-stone-600">Sign in with Google above (auto-verified), or send a password setup/reset link to use Email + Password.</div>
+                <button type="button" id="sa-set-password" ${IS_CONFIG_PLACEHOLDER ? 'disabled' : ''}
+                  class="w-full rounded-lg border border-saffron-400 bg-white px-3 py-1.5 text-[11px] font-semibold text-saffron-900 hover:bg-saffron-100 disabled:opacity-50">
+                  Send Super Admin Password Setup / Reset Link
+                </button>
               </div>
             </div>
           </div>
@@ -1827,14 +1993,29 @@
       const todayIst = getTodayIst();
       const editAllowed = canEditApp();
       const recByUid = new Map(state.todayRecords.map((r) => [r.uid, r]));
+      const activeEmpUids = new Set(state.employees.map((e) => e.uid));
+      const activeTodayRecords = state.todayRecords.filter((r) => activeEmpUids.has(r.uid));
+      const orphanedTodayRecords = state.todayRecords.filter((r) => !activeEmpUids.has(r.uid));
       const total = state.employees.length;
       const enrolled = state.employees.filter((e) => e.faceVector);
-      const onTime = state.todayRecords.filter((r) => r.checkInStatus === STATUS_ON_TIME).length;
-      const late = state.todayRecords.filter((r) => r.checkInStatus === STATUS_LATE).length;
+      const onTime = activeTodayRecords.filter((r) => r.checkInStatus === STATUS_ON_TIME).length;
+      const late = activeTodayRecords.filter((r) => r.checkInStatus === STATUS_LATE).length;
       const absent = Math.max(0, total - onTime - late);
 
       const lockBanner = !editAllowed
         ? `<div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">App edits are locked by the Administrator (<span class="font-mono font-semibold">${PRIMARY_ADMIN_EMAIL}</span>). Monitoring, staff details, PDF/CSV exports, and APK download remain active.</div>`
+        : '';
+
+      const orphanBanner = (state.isPrimaryAdmin && orphanedTodayRecords.length > 0)
+        ? `<div class="rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-900 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-bold">Found ${orphanedTodayRecords.length} stale attendance record(s) from removed/test accounts for ${esc(todayIst)}</span>
+              <button id="clean-orphans-btn" class="rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-800">Delete Stale Records</button>
+            </div>
+            <div class="font-mono text-[11px] text-red-800/90 space-y-0.5">
+              ${orphanedTodayRecords.map((r) => `<div>&bull; ${esc(r.employeeName || 'Unknown')} (${esc(r.employeeCode || r.uid.slice(0, 8))}) — ${esc(r.checkInStatus || r.status || '—')}</div>`).join('')}
+            </div>
+          </div>`
         : '';
 
       let mainHtml = '';
@@ -1853,7 +2034,13 @@
                 </button>` : ''}
             </div>
           </div>
+          ${state.isPrimaryAdmin && !state.user?.emailVerified ? `
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-900">
+              <span>Your email is not verified yet. Firestore Super Admin rules require a verified email.</span>
+              <button id="sa-verify-email" class="rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-800">Send Verification Email</button>
+            </div>` : ''}
           ${lockBanner}
+          ${orphanBanner}
           <div class="grid grid-cols-4 gap-2">
             <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[10px] text-stone-500">Total</div><div class="text-xl font-extrabold text-saffron-900">${total}</div></div>
             <div class="rounded-xl border border-saffron-200 bg-white p-3 text-center"><div class="text-[10px] text-stone-500">On-Time</div><div class="text-xl font-extrabold text-emerald-700">${onTime}</div></div>
@@ -1889,9 +2076,13 @@
         });
         mainHtml = `
           ${lockBanner}
+          ${orphanBanner}
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-base font-bold text-saffron-900">Live Attendance Monitor (${esc(todayIst)})</h2>
-            <button id="mon-csv-btn" class="rounded-lg border border-saffron-300 bg-white px-3 py-1.5 text-xs font-semibold text-saffron-900 hover:bg-saffron-50">Export Daily CSV</button>
+            <div class="flex gap-2">
+              ${state.isPrimaryAdmin ? `<button id="mon-clear-all" class="rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100">Clear All Attendance</button>` : ''}
+              <button id="mon-csv-btn" class="rounded-lg border border-saffron-300 bg-white px-3 py-1.5 text-xs font-semibold text-saffron-900 hover:bg-saffron-50">Export Daily CSV</button>
+            </div>
           </div>
           <input id="mon-search" value="${esc(state.monitorSearch)}" placeholder="Search name, code, dept, or mobile..." class="w-full rounded-lg border border-saffron-300 bg-white px-3 py-2 text-sm" />
           <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
@@ -2118,6 +2309,7 @@
               <button id="drw-all-pdf" class="text-left rounded-lg px-3 py-2 text-xs font-medium text-stone-700 hover:bg-saffron-50">All Employees PDF</button>
               <button id="drw-enr-pdf" class="text-left rounded-lg px-3 py-2 text-xs font-medium text-stone-700 hover:bg-saffron-50">Enrolled Employees PDF</button>
               <button id="drw-apk" class="text-left rounded-lg px-3 py-2 text-xs font-medium text-emerald-800 hover:bg-emerald-50">Download Latest App (.apk)</button>
+              <button id="drw-change-pw" class="text-left rounded-lg px-3 py-2 text-xs font-medium text-saffron-900 hover:bg-saffron-50">Change Password</button>
               <div class="mt-auto pt-3 border-t border-saffron-200">
                 <button id="drw-signout" class="w-full rounded-lg border border-saffron-300 py-2 text-xs font-semibold text-stone-700 hover:bg-saffron-50">Sign Out</button>
               </div>
@@ -2196,7 +2388,7 @@
             render();
           }
         };
-        document.getElementById('open-register-btn').onclick = () => { state.screen = 'register'; render(); };
+        document.getElementById('open-register-btn').onclick = () => { state.screen = 'register'; pushNavState(); render(); };
         document.getElementById('forgot-pass-btn').onclick = async () => {
           if (!state.loginEmail.trim()) return showToast('Enter your Official Email first.', 'error');
           try {
@@ -2211,12 +2403,23 @@
           if (apk) window.location.assign(apk.downloadUrl);
           else showToast('No APK update is published yet.', 'info');
         };
+        document.getElementById('sa-set-password')?.addEventListener('click', async () => {
+          try {
+            state.loginEmail = PRIMARY_ADMIN_EMAIL;
+            const eInput = document.getElementById('login-email');
+            if (eInput) eInput.value = PRIMARY_ADMIN_EMAIL;
+            await sendPasswordResetEmail(auth, PRIMARY_ADMIN_EMAIL);
+            showToast(`Password setup/reset link sent to ${PRIMARY_ADMIN_EMAIL}.`, 'success');
+          } catch (err) {
+            showToast(formatFirestoreError(err), 'error');
+          }
+        });
       }
 
       // Self-Registration events
       const selfRegForm = document.getElementById('self-reg-form');
       if (selfRegForm) {
-        document.getElementById('reg-back-btn').onclick = () => { state.screen = 'login'; render(); };
+        document.getElementById('reg-back-btn').onclick = () => { state.screen = 'login'; pushNavState(); render(); };
         selfRegForm.onsubmit = (e) => {
           e.preventDefault();
           const errEl = document.getElementById('sreg-error');
@@ -2288,7 +2491,7 @@
 
       // Employee Dashboard events
       document.querySelectorAll('[data-emp-tab]').forEach((btn) => {
-        btn.onclick = () => { state.empTab = btn.getAttribute('data-emp-tab'); render(); };
+        btn.onclick = () => { state.empTab = btn.getAttribute('data-emp-tab'); pushNavState(); render(); };
       });
       const triggerPunch = (mode) => openCameraModal({
         title: mode === 'CHECK_IN' ? 'Face Verification — Check-In' : 'Face Verification — Check-Out',
@@ -2300,8 +2503,8 @@
       document.getElementById('emp-tile-out')?.addEventListener('click', () => triggerPunch('CHECK_OUT'));
       document.getElementById('today-btn-in')?.addEventListener('click', () => triggerPunch('CHECK_IN'));
       document.getElementById('today-btn-out')?.addEventListener('click', () => triggerPunch('CHECK_OUT'));
-      document.getElementById('emp-tile-today')?.addEventListener('click', () => { state.empTab = 'TODAY'; render(); });
-      document.getElementById('emp-tile-monthly')?.addEventListener('click', () => { state.empTab = 'MONTHLY'; render(); });
+      document.getElementById('emp-tile-today')?.addEventListener('click', () => { state.empTab = 'TODAY'; pushNavState(); render(); });
+      document.getElementById('emp-tile-monthly')?.addEventListener('click', () => { state.empTab = 'MONTHLY'; pushNavState(); render(); });
       document.getElementById('emp-tile-pdf')?.addEventListener('click', () => exportSingleStaffPdf(state.profile, state.empRecords, 'EMPLOYEE MONTHLY ATTENDANCE REPORT'));
       document.getElementById('monthly-dl-pdf')?.addEventListener('click', () => exportSingleStaffPdf(state.profile, state.empRecords, 'EMPLOYEE MONTHLY ATTENDANCE REPORT'));
       document.getElementById('emp-tile-pw')?.addEventListener('click', openChangePasswordModal);
@@ -2316,17 +2519,28 @@
       });
 
       // Executive Dashboard events
-      document.getElementById('exec-menu-btn')?.addEventListener('click', () => { state.execDrawerOpen = true; render(); });
+      document.getElementById('exec-menu-btn')?.addEventListener('click', () => { state.execDrawerOpen = true; pushNavState(); render(); });
       document.getElementById('drawer-backdrop')?.addEventListener('click', (e) => {
-        if (e.target.id === 'drawer-backdrop') { state.execDrawerOpen = false; render(); }
+        if (e.target.id === 'drawer-backdrop') { state.execDrawerOpen = false; pushNavState(); render(); }
       });
       document.querySelectorAll('[data-exec-tab]').forEach((btn) => {
         btn.onclick = () => {
           state.execTab = btn.getAttribute('data-exec-tab');
           state.execDrawerOpen = false;
+          pushNavState();
           if (state.execTab === 'TRENDS' && state.trendRecords.length === 0) void loadTrendRecords();
           render();
         };
+      });
+      document.getElementById('sa-verify-email')?.addEventListener('click', async () => {
+        try {
+          if (auth.currentUser) {
+            await sendEmailVerification(auth.currentUser);
+            showToast(`Verification email sent to ${auth.currentUser.email}. Sign out and back in after verifying.`, 'success');
+          }
+        } catch (err) {
+          showToast(formatFirestoreError(err), 'error');
+        }
       });
       document.getElementById('exec-toggle-lock')?.addEventListener('click', async () => {
         const nextLocked = !state.appLocked;
@@ -2345,28 +2559,82 @@
         }
       });
 
-      document.getElementById('xt-monitor')?.addEventListener('click', () => { state.execTab = 'MONITOR'; render(); });
-      document.getElementById('xt-staff')?.addEventListener('click', () => { state.execTab = 'EMPLOYEES'; render(); });
-      document.getElementById('xt-trends')?.addEventListener('click', () => { state.execTab = 'TRENDS'; void loadTrendRecords(); render(); });
-      document.getElementById('xt-audit')?.addEventListener('click', () => { state.execTab = 'AUDIT'; render(); });
+      document.getElementById('xt-monitor')?.addEventListener('click', () => { state.execTab = 'MONITOR'; pushNavState(); render(); });
+      document.getElementById('xt-staff')?.addEventListener('click', () => { state.execTab = 'EMPLOYEES'; pushNavState(); render(); });
+      document.getElementById('xt-trends')?.addEventListener('click', () => { state.execTab = 'TRENDS'; pushNavState(); void loadTrendRecords(); render(); });
+      document.getElementById('xt-audit')?.addEventListener('click', () => { state.execTab = 'AUDIT'; pushNavState(); render(); });
       document.getElementById('xt-register')?.addEventListener('click', openRegisterEmployeeModal);
       document.getElementById('hdr-add-staff')?.addEventListener('click', openRegisterEmployeeModal);
       document.getElementById('xt-gps')?.addEventListener('click', openOfficeSettingsModal);
       document.getElementById('xt-pdf')?.addEventListener('click', () => exportEmployeeDirectoryPdf(state.employees, false));
       document.getElementById('xt-officers')?.addEventListener('click', openManageOfficersModal);
-      document.getElementById('drw-all-pdf')?.addEventListener('click', () => { state.execDrawerOpen = false; exportEmployeeDirectoryPdf(state.employees, false); render(); });
-      document.getElementById('drw-enr-pdf')?.addEventListener('click', () => { state.execDrawerOpen = false; exportEmployeeDirectoryPdf(state.employees, true); render(); });
+      document.getElementById('drw-all-pdf')?.addEventListener('click', () => { state.execDrawerOpen = false; pushNavState(true); exportEmployeeDirectoryPdf(state.employees, false); render(); });
+      document.getElementById('drw-enr-pdf')?.addEventListener('click', () => { state.execDrawerOpen = false; pushNavState(true); exportEmployeeDirectoryPdf(state.employees, true); render(); });
       const apkExecHandler = async () => {
         state.execDrawerOpen = false;
+        pushNavState(true);
         const apk = await fetchLatestApk();
         if (apk) window.location.assign(apk.downloadUrl);
         else showToast('No APK update published yet.', 'info');
       };
       document.getElementById('xt-apk')?.addEventListener('click', apkExecHandler);
       document.getElementById('drw-apk')?.addEventListener('click', apkExecHandler);
+      document.getElementById('drw-change-pw')?.addEventListener('click', () => { state.execDrawerOpen = false; pushNavState(true); openChangePasswordModal(); });
+
+      // Stale / Orphaned & All Attendance cleanup (Primary Administrator only)
+      document.getElementById('clean-orphans-btn')?.addEventListener('click', () => {
+        const activeEmpUids = new Set(state.employees.map((e) => e.uid));
+        const stale = state.todayRecords.filter((r) => !activeEmpUids.has(r.uid));
+        if (stale.length === 0) return;
+        openConfirmModal(
+          'Delete Stale Attendance Records?',
+          `Permanently delete ${stale.length} attendance record(s) from removed/test accounts for ${getTodayIst()}?`,
+          'Delete Stale Records',
+          async () => {
+            try {
+              const batch = writeBatch(db);
+              stale.forEach((r) => batch.delete(doc(db, 'attendance', r.recordId)));
+              await batch.commit();
+              showToast(`Deleted ${stale.length} stale attendance record(s).`, 'success');
+            } catch (err) {
+              showToast(formatFirestoreError(err), 'error');
+            }
+          }
+        );
+      });
+      document.getElementById('mon-clear-all')?.addEventListener('click', () => {
+        openConfirmModal(
+          'Clear All Attendance Records?',
+          'Permanently delete every document in the attendance collection to start fresh?',
+          'Confirm Clear All',
+          async () => {
+            try {
+              let totalDel = 0;
+              while (true) {
+                const snap = await getDocs(query(collection(db, 'attendance'), limit(400)));
+                if (snap.empty) break;
+                const batch = writeBatch(db);
+                snap.docs.forEach((d) => batch.delete(d.ref));
+                await batch.commit();
+                totalDel += snap.size;
+                if (snap.size < 400) break;
+              }
+              state.todayRecords = [];
+              state.trendRecords = [];
+              showToast(`Cleared ${totalDel} attendance record(s).`, 'success');
+              render();
+            } catch (err) {
+              showToast(formatFirestoreError(err), 'error');
+            }
+          }
+        );
+      });
 
       // Monitor controls
-      document.getElementById('mon-csv-btn')?.addEventListener('click', () => exportAttendanceCsv(`WB_Daily_${getTodayIst()}.csv`, state.employees, state.todayRecords));
+      document.getElementById('mon-csv-btn')?.addEventListener('click', () => {
+        const activeEmpUids = new Set(state.employees.map((e) => e.uid));
+        exportAttendanceCsv(`WB_Daily_${getTodayIst()}.csv`, state.employees, state.todayRecords.filter((r) => activeEmpUids.has(r.uid)));
+      });
       document.getElementById('mon-search')?.addEventListener('input', (e) => { state.monitorSearch = e.target.value; render(); document.getElementById('mon-search')?.focus(); });
       document.querySelectorAll('[data-mon-filter]').forEach((b) => { b.onclick = () => { state.monitorFilter = b.getAttribute('data-mon-filter'); render(); }; });
       document.querySelectorAll('[data-detail]').forEach((b) => {
@@ -2419,6 +2687,16 @@
           openConfirmModal('Delete Staff Member?', `Permanently delete ${emp.fullName} (${emp.employeeCode}) from the directory?`, 'Confirm Delete', async () => {
             try {
               await deleteDoc(doc(db, 'users', emp.uid));
+              if (state.isPrimaryAdmin) {
+                try {
+                  const attSnap = await getDocs(query(collection(db, 'attendance'), where('uid', '==', emp.uid), limit(400)));
+                  if (!attSnap.empty) {
+                    const batch = writeBatch(db);
+                    attSnap.docs.forEach((d) => batch.delete(d.ref));
+                    await batch.commit();
+                  }
+                } catch (_) {}
+              }
               await logSecurityEvent('STAFF_DELETED', 'ADMIN', emp, `Deleted staff profile ${emp.fullName} (${emp.employeeCode})`);
               showToast(`Deleted ${emp.fullName}.`, 'success');
             } catch (err) {
@@ -2484,8 +2762,13 @@
     }
 
     // =========================================================================
-    // 10. BOOTSTRAP AUTH LISTENER
+    // 10. BOOTSTRAP HISTORY & AUTH LISTENER
     // =========================================================================
+    window.addEventListener('popstate', handlePopState);
+    if (IS_CONFIG_PLACEHOLDER || !auth) {
+      pushNavState(true);
+      hasBootstrappedHistory = true;
+    }
     render();
     if (!IS_CONFIG_PLACEHOLDER && auth) {
       onAuthStateChanged(auth, (user) => { void handlePostAuthSession(user); });
