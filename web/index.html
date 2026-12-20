@@ -1779,18 +1779,6 @@
                 <button type="button" id="forgot-pass-btn" class="font-medium text-saffron-800 hover:underline">Forgot / Set Password</button>
                 <button type="button" id="login-apk-btn" class="font-medium text-emerald-800 hover:underline">Download Android APK</button>
               </div>
-              <div class="mt-3 rounded-xl border border-saffron-300 bg-saffron-50/90 p-3 text-xs space-y-1.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="font-bold text-saffron-900">Super Admin / Administrator</span>
-                  <span class="rounded bg-saffron-700 px-1.5 py-0.5 text-[10px] font-semibold text-white">Primary</span>
-                </div>
-                <div class="font-mono text-[11px] text-stone-800">Email: ${PRIMARY_ADMIN_EMAIL}</div>
-                <div class="text-[11px] text-stone-600">Sign in with Google above (auto-verified), or send a password setup/reset link to use Email + Password.</div>
-                <button type="button" id="sa-set-password" ${IS_CONFIG_PLACEHOLDER ? 'disabled' : ''}
-                  class="w-full rounded-lg border border-saffron-400 bg-white px-3 py-1.5 text-[11px] font-semibold text-saffron-900 hover:bg-saffron-100 disabled:opacity-50">
-                  Send Super Admin Password Setup / Reset Link
-                </button>
-              </div>
             </div>
           </div>
         </div>`;
@@ -2280,10 +2268,29 @@
           </div>`;
       }
 
+      const execMenuInner = `
+        <div class="flex items-center gap-3 pb-3 border-b border-saffron-200">
+          <div class="w-11 h-11 shrink-0">${CREST_SVG}</div>
+          <div class="min-w-0">
+            <div class="font-bold text-sm text-saffron-900 truncate">${esc(state.profile?.fullName || 'Executive Officer')}</div>
+            <div class="font-mono text-[10px] text-stone-500 truncate">${esc(state.user?.email || '')}</div>
+          </div>
+        </div>
+        ${[['HOME', 'Home Grid'], ['MONITOR', 'Executive Monitor'], ['EMPLOYEES', `Employee List (${total})`], ['TRENDS', 'Monthly Trend Report'], ['AUDIT', 'Security Audit Log']].map(([k, lbl]) => `
+          <button data-exec-tab="${k}" class="text-left rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${state.execTab === k ? 'bg-saffron-700 text-white' : 'text-stone-700 hover:bg-saffron-50'}">${lbl}</button>`).join('')}
+        <hr class="border-saffron-100 my-1" />
+        <button data-exec-action="all-pdf" class="text-left rounded-lg px-3 py-2 text-xs font-medium text-stone-700 hover:bg-saffron-50">All Employees PDF</button>
+        <button data-exec-action="enr-pdf" class="text-left rounded-lg px-3 py-2 text-xs font-medium text-stone-700 hover:bg-saffron-50">Enrolled Employees PDF</button>
+        <button data-exec-action="apk" class="text-left rounded-lg px-3 py-2 text-xs font-medium text-emerald-800 hover:bg-emerald-50">Download Latest App (.apk)</button>
+        <button data-exec-action="change-pw" class="text-left rounded-lg px-3 py-2 text-xs font-medium text-saffron-900 hover:bg-saffron-50">Change Password</button>
+        <div class="mt-auto pt-3 border-t border-saffron-200">
+          <button data-exec-action="signout" class="w-full rounded-lg border border-saffron-300 py-2 text-xs font-semibold text-stone-700 hover:bg-saffron-50">Sign Out</button>
+        </div>`;
+
       return `
         <header class="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-saffron-200 bg-saffron-100/95 px-4 py-3 backdrop-blur-xs">
           <div class="flex items-center gap-2.5 min-w-0">
-            <button id="exec-menu-btn" class="rounded-lg border border-saffron-300 bg-white px-2.5 py-1.5 text-xs font-bold text-saffron-900">Menu</button>
+            <button id="exec-menu-btn" class="lg:hidden rounded-lg border border-saffron-300 bg-white px-2.5 py-1.5 text-xs font-bold text-saffron-900">Menu</button>
             <div class="w-8 h-8 shrink-0">${CREST_SVG}</div>
             <span class="text-sm font-bold text-saffron-900 truncate">${state.isPrimaryAdmin ? 'Admin Console' : 'Executive Console'}</span>
           </div>
@@ -2294,31 +2301,20 @@
         </header>
 
         ${state.execDrawerOpen ? `
-          <div id="drawer-backdrop" class="fixed inset-0 z-40 bg-stone-900/45 flex">
+          <div id="drawer-backdrop" class="fixed inset-0 z-40 bg-stone-900/45 flex lg:hidden">
             <div class="w-72 max-w-[82vw] bg-white h-full shadow-2xl p-4 flex flex-col gap-2 overflow-y-auto">
-              <div class="flex items-center gap-3 pb-3 border-b border-saffron-200">
-                <div class="w-11 h-11 shrink-0">${CREST_SVG}</div>
-                <div class="min-w-0">
-                  <div class="font-bold text-sm text-saffron-900 truncate">${esc(state.profile?.fullName || 'Executive Officer')}</div>
-                  <div class="font-mono text-[10px] text-stone-500 truncate">${esc(state.user?.email || '')}</div>
-                </div>
-              </div>
-              ${[['HOME', 'Home Grid'], ['MONITOR', 'Executive Monitor'], ['EMPLOYEES', `Employee List (${total})`], ['TRENDS', 'Monthly Trend Report'], ['AUDIT', 'Security Audit Log']].map(([k, lbl]) => `
-                <button data-exec-tab="${k}" class="text-left rounded-lg px-3 py-2 text-xs font-semibold ${state.execTab === k ? 'bg-saffron-700 text-white' : 'text-stone-700 hover:bg-saffron-50'}">${lbl}</button>`).join('')}
-              <hr class="border-saffron-100 my-1" />
-              <button id="drw-all-pdf" class="text-left rounded-lg px-3 py-2 text-xs font-medium text-stone-700 hover:bg-saffron-50">All Employees PDF</button>
-              <button id="drw-enr-pdf" class="text-left rounded-lg px-3 py-2 text-xs font-medium text-stone-700 hover:bg-saffron-50">Enrolled Employees PDF</button>
-              <button id="drw-apk" class="text-left rounded-lg px-3 py-2 text-xs font-medium text-emerald-800 hover:bg-emerald-50">Download Latest App (.apk)</button>
-              <button id="drw-change-pw" class="text-left rounded-lg px-3 py-2 text-xs font-medium text-saffron-900 hover:bg-saffron-50">Change Password</button>
-              <div class="mt-auto pt-3 border-t border-saffron-200">
-                <button id="drw-signout" class="w-full rounded-lg border border-saffron-300 py-2 text-xs font-semibold text-stone-700 hover:bg-saffron-50">Sign Out</button>
-              </div>
+              ${execMenuInner}
             </div>
           </div>` : ''}
 
-        <main class="flex-1 w-full max-w-4xl mx-auto p-4 pb-24 space-y-3">${mainHtml}</main>
+        <div class="flex flex-1 min-h-0">
+          <aside class="hidden lg:flex w-64 shrink-0 flex-col gap-2 border-r border-saffron-200 bg-white p-4 sticky top-[57px] h-[calc(100vh-57px)] overflow-y-auto">
+            ${execMenuInner}
+          </aside>
+          <main class="flex-1 min-w-0 w-full max-w-5xl mx-auto p-4 lg:p-6 pb-24 lg:pb-8 space-y-3">${mainHtml}</main>
+        </div>
 
-        <nav class="fixed bottom-0 left-0 right-0 z-20 border-t border-saffron-200 bg-saffron-100/95 backdrop-blur-xs">
+        <nav class="lg:hidden fixed bottom-0 left-0 right-0 z-20 border-t border-saffron-200 bg-saffron-100/95 backdrop-blur-xs">
           <div class="max-w-4xl mx-auto grid grid-cols-5 text-[11px] font-semibold">
             ${[['HOME', 'Home'], ['MONITOR', 'Monitor'], ['EMPLOYEES', 'Staff'], ['TRENDS', 'Trends'], ['AUDIT', 'Audit']].map(([k, lbl]) => `
               <button data-exec-tab="${k}" class="py-3 ${state.execTab === k ? 'text-saffron-900 border-t-2 border-saffron-700 bg-white/60' : 'text-stone-600'}">${lbl}</button>`).join('')}
@@ -2403,17 +2399,6 @@
           if (apk) window.location.assign(apk.downloadUrl);
           else showToast('No APK update is published yet.', 'info');
         };
-        document.getElementById('sa-set-password')?.addEventListener('click', async () => {
-          try {
-            state.loginEmail = PRIMARY_ADMIN_EMAIL;
-            const eInput = document.getElementById('login-email');
-            if (eInput) eInput.value = PRIMARY_ADMIN_EMAIL;
-            await sendPasswordResetEmail(auth, PRIMARY_ADMIN_EMAIL);
-            showToast(`Password setup/reset link sent to ${PRIMARY_ADMIN_EMAIL}.`, 'success');
-          } catch (err) {
-            showToast(formatFirestoreError(err), 'error');
-          }
-        });
       }
 
       // Self-Registration events
@@ -2487,7 +2472,7 @@
       // Shared header actions
       const signOutHandler = async () => { clearSubscriptions(); await signOut(auth); };
       document.getElementById('hdr-signout')?.addEventListener('click', signOutHandler);
-      document.getElementById('drw-signout')?.addEventListener('click', signOutHandler);
+      document.querySelectorAll('[data-exec-action="signout"]').forEach((b) => b.addEventListener('click', signOutHandler));
 
       // Employee Dashboard events
       document.querySelectorAll('[data-emp-tab]').forEach((btn) => {
@@ -2568,8 +2553,8 @@
       document.getElementById('xt-gps')?.addEventListener('click', openOfficeSettingsModal);
       document.getElementById('xt-pdf')?.addEventListener('click', () => exportEmployeeDirectoryPdf(state.employees, false));
       document.getElementById('xt-officers')?.addEventListener('click', openManageOfficersModal);
-      document.getElementById('drw-all-pdf')?.addEventListener('click', () => { state.execDrawerOpen = false; pushNavState(true); exportEmployeeDirectoryPdf(state.employees, false); render(); });
-      document.getElementById('drw-enr-pdf')?.addEventListener('click', () => { state.execDrawerOpen = false; pushNavState(true); exportEmployeeDirectoryPdf(state.employees, true); render(); });
+      document.querySelectorAll('[data-exec-action="all-pdf"]').forEach((b) => b.addEventListener('click', () => { state.execDrawerOpen = false; pushNavState(true); exportEmployeeDirectoryPdf(state.employees, false); render(); }));
+      document.querySelectorAll('[data-exec-action="enr-pdf"]').forEach((b) => b.addEventListener('click', () => { state.execDrawerOpen = false; pushNavState(true); exportEmployeeDirectoryPdf(state.employees, true); render(); }));
       const apkExecHandler = async () => {
         state.execDrawerOpen = false;
         pushNavState(true);
@@ -2578,8 +2563,8 @@
         else showToast('No APK update published yet.', 'info');
       };
       document.getElementById('xt-apk')?.addEventListener('click', apkExecHandler);
-      document.getElementById('drw-apk')?.addEventListener('click', apkExecHandler);
-      document.getElementById('drw-change-pw')?.addEventListener('click', () => { state.execDrawerOpen = false; pushNavState(true); openChangePasswordModal(); });
+      document.querySelectorAll('[data-exec-action="apk"]').forEach((b) => b.addEventListener('click', apkExecHandler));
+      document.querySelectorAll('[data-exec-action="change-pw"]').forEach((b) => b.addEventListener('click', () => { state.execDrawerOpen = false; pushNavState(true); openChangePasswordModal(); }));
 
       // Stale / Orphaned & All Attendance cleanup (Primary Administrator only)
       document.getElementById('clean-orphans-btn')?.addEventListener('click', () => {
